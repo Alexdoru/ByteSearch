@@ -1,0 +1,156 @@
+package bytesearch.cli;
+
+import bytesearch.support.Scenario;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class CheckLinkageErrorsCliTest {
+
+    private static final Path GOLDEN = Path.of("src/test/resources/golden/check-linkage-errors.json");
+
+    @TempDir
+    Path dir;
+
+    private record Result(int exitCode, String out, String err) {
+    }
+
+    private static Result cli(String... args) {
+        final StringWriter out = new StringWriter();
+        final StringWriter err = new StringWriter();
+        final int exitCode = Main.run(args, new PrintWriter(out, true), new PrintWriter(err, true));
+        return new Result(exitCode, out.toString(), err.toString());
+    }
+
+    private Scenario brokenScenario() {
+        return new Scenario(dir)
+                .old("package t; public class Api { public static void gone() { } public static void kept() { } }",
+                        "package t; public class Base { public void inherited() { } }")
+                .newer("package t; public class Api { public static void kept() { } }",
+                        "package t; public class Base { }")
+                .consumer("""
+                        package c;
+                        public class User extends t.Base {
+                            Runnable use() {
+                                t.Api.gone();
+                                t.Api.kept();
+                                inherited();
+                                return t.Api::gone;
+                            }
+                        }
+                        """);
+    }
+
+    private static List<String> baseArgs(Scenario scenario, String... extra) {
+        final List<String> args = new ArrayList<>(List.of("check-linkage-errors",
+                "--classpath", scenario.classpathDir().toString(), "--new", scenario.newJar().toString()));
+        args.addAll(List.of(extra));
+        return args;
+    }
+
+    @Test
+    void textReportAndExitCodeOne() {
+        final Scenario scenario = brokenScenario();
+        final Result result = cli(baseArgs(scenario).toArray(String[]::new));
+        assertEquals(1, result.exitCode(), result.err());
+        assertTrue(result.out().startsWith("ByteSearch check-linkage-errors: FAILED - 2 errors"), result.out());
+        assertTrue(result.out().contains("== consumer =="), result.out());
+        assertTrue(result.out().contains("MISSING_METHOD  c/User.use()Ljava/lang/Runnable; line 4, 7"), result.out());
+        assertTrue(result.out().contains("no platform classes given"), result.out());
+    }
+
+    @Test
+    void failOnNeverExitsZero() {
+        final Result result = cli(baseArgs(brokenScenario(), "--fail-on", "never").toArray(String[]::new));
+        assertEquals(0, result.exitCode(), result.err());
+    }
+
+    @Test
+    void failOnWarningFailsOnWarningsOnly() {
+        final Scenario scenario = new Scenario(dir)
+                .platform("package p; public class PBase { }")
+                .old("package t; public class Api extends p.PBase { public void extra() { } }")
+                .newer("package t; public class Api extends p.PBase { }")
+                .consumer("package c; public class User { void use(t.Api api) { api.extra(); } }");
+        assertEquals(0, cli(baseArgs(scenario).toArray(String[]::new)).exitCode());
+        assertEquals(1, cli(baseArgs(scenario, "--fail-on", "warning").toArray(String[]::new)).exitCode());
+        assertEquals(1, cli(baseArgs(scenario, "--platform", scenario.platformJar().toString())
+                .toArray(String[]::new)).exitCode());
+    }
+
+    @Test
+    void cleanRunExitsZero() {
+        final Scenario scenario = new Scenario(dir)
+                .both("package t; public class Api { public static void kept() { } }")
+                .consumer("package c; public class User { void use() { t.Api.kept(); } }");
+        final Result result = cli(baseArgs(scenario).toArray(String[]::new));
+        assertEquals(0, result.exitCode(), result.err());
+        assertTrue(result.out().contains(": OK - 0 errors, 0 warnings, 0 pre-existing"), result.out());
+    }
+
+    @Test
+    void usageErrorsExitTwo() {
+        assertEquals(2, cli("check-linkage-errors", "--classpath", dir.toString()).exitCode());
+        final Result missing = cli("check-linkage-errors", "--classpath", dir.resolve("nope").toString(),
+                "--new", dir.resolve("new.jar").toString());
+        assertEquals(2, missing.exitCode());
+        assertTrue(missing.err().contains("No such file or directory"), missing.err());
+        assertEquals(2, cli("check-linkage-errors", "--classpath", dir.toString(), "--new", dir.toString(),
+                "--format", "markdown").exitCode());
+        assertEquals(2, cli("no-such-command").exitCode());
+    }
+
+    @Test
+    void severalFormatsToFiles() throws Exception {
+        final Scenario scenario = brokenScenario();
+        final Path text = dir.resolve("out/report.txt");
+        final Path json = dir.resolve("out/report.json");
+        final Result result = cli(baseArgs(scenario, "--format", "text", "--output", text.toString(),
+                "--format", "json", "--output", json.toString()).toArray(String[]::new));
+        assertEquals(1, result.exitCode(), result.err());
+        assertEquals("", result.out());
+        assertTrue(Files.readString(text).contains("MISSING_METHOD"));
+        final JsonObject report = JsonParser.parseString(Files.readString(json)).getAsJsonObject();
+        assertEquals(2, report.getAsJsonObject("counts").get("errors").getAsInt());
+    }
+
+    @Test
+    void jsonReportMatchesGoldenFile() throws Exception {
+        final Scenario scenario = brokenScenario();
+        final Result result = cli(baseArgs(scenario, "--format", "json").toArray(String[]::new));
+        assertEquals(1, result.exitCode(), result.err());
+        final String actual = normalize(result.out());
+        if (System.getenv("BYTESEARCH_UPDATE_GOLDEN") != null) {
+            Files.createDirectories(GOLDEN.getParent());
+            Files.writeString(GOLDEN, actual, StandardCharsets.UTF_8);
+        }
+        assertEquals(Files.readString(GOLDEN, StandardCharsets.UTF_8).replace("\r\n", "\n"), actual);
+    }
+
+    /** Replaces the values that change between runs: tool version, hashes and timings. */
+    private static String normalize(String json) {
+        final JsonObject report = JsonParser.parseString(json).getAsJsonObject();
+        report.addProperty("toolVersion", "<version>");
+        report.add("timingsMs", new JsonObject());
+        final JsonArray inputs = report.getAsJsonArray("inputs");
+        for (final JsonElement input : inputs) {
+            input.getAsJsonObject().addProperty("sha256", "<sha256>");
+        }
+        return new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(report)
+                + "\n";
+    }
+}

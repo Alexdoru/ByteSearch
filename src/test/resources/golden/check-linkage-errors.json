@@ -1,0 +1,78 @@
+{
+  "tool": "bytesearch",
+  "toolVersion": "<version>",
+  "command": "check-linkage-errors",
+  "platformProvided": false,
+  "inputs": [
+    {
+      "role": "TARGET_NEW",
+      "name": "target-new",
+      "file": "target-new.jar",
+      "origin": "target-new.jar",
+      "sha256": "<sha256>",
+      "attributes": {}
+    },
+    {
+      "role": "TARGET_OLD",
+      "name": "target",
+      "file": "target.jar",
+      "origin": "target.jar",
+      "sha256": "<sha256>",
+      "attributes": {}
+    },
+    {
+      "role": "CLASSPATH",
+      "name": "consumer",
+      "file": "consumer.jar",
+      "origin": "consumer.jar",
+      "sha256": "<sha256>",
+      "attributes": {}
+    }
+  ],
+  "missing": [],
+  "timingsMs": {},
+  "counts": {
+    "errors": 2,
+    "warnings": 0,
+    "infos": 0,
+    "preexisting": 0
+  },
+  "findings": [
+    {
+      "severity": "ERROR",
+      "code": "MISSING_METHOD",
+      "preexisting": false,
+      "consumerArtifact": "consumer",
+      "consumerClass": "c/User",
+      "consumerMethod": "use()Ljava/lang/Runnable;",
+      "lines": [
+        6
+      ],
+      "sourceFile": "User.java",
+      "targetArtifact": "target",
+      "targetMember": "c/User.inherited ()V",
+      "expectedRuntimeError": "java.lang.NoSuchMethodError",
+      "message": "Method c/User.inherited ()V not found",
+      "via": "DIRECT"
+    },
+    {
+      "severity": "ERROR",
+      "code": "MISSING_METHOD",
+      "preexisting": false,
+      "consumerArtifact": "consumer",
+      "consumerClass": "c/User",
+      "consumerMethod": "use()Ljava/lang/Runnable;",
+      "lines": [
+        4,
+        7
+      ],
+      "sourceFile": "User.java",
+      "targetArtifact": "target",
+      "targetMember": "t/Api.gone ()V",
+      "expectedRuntimeError": "java.lang.NoSuchMethodError",
+      "message": "Method t/Api.gone ()V not found",
+      "via": "DIRECT"
+    }
+  ],
+  "diagnostics": []
+}

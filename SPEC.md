@@ -80,6 +80,10 @@ integrations/gtnh/          everything GTNH-specific (Part B): scripts, workflow
 - **Platform classes (optional but strongly recommended):** classes the runtime provides that aren't part of the classpath being checked, e.g. a game and its mod loader, an application server, an IDE. Given with `--platform <jar|dir>...`, in the same naming the artifacts reference them with. See §A4.7 for what happens without them.
 - **JDK classes:** resolved from the running JVM via the `jrt:/` file system (for `java/*`, `javax/*`, …), plus optionally a Java 8 `rt.jar` via `--jdk8-rt`.
 - **Excluded classes:** ignore library packages that artifacts embed, configurable (`--ignore-package` or the config file), empty by default. Collect statistics instead of guessing.
+  - `--ignore-package <prefix>` (repeatable, internal or dotted): classes in those packages stay in the World and resolvable, but are not checked as consumers.
+  - With `--verbose`, the tool prints the packages whose classes are defined in more than one artifact (with the artifacts), so users can choose what to ignore.
+- **Multi-release jars:** only base entries are indexed; `META-INF/versions/**`, `module-info.class` and `package-info.class` are skipped.
+- `--jdk8-rt` is consulted after the running JVM's `jrt:/` classes, to fill in classes removed from newer JDKs.
 
 ### A3.2 Artifacts and the metadata file
 Each loaded jar is an **Artifact** with:
@@ -139,17 +143,18 @@ Lambdas, method references (`Foo::bar`, `Foo::new`), records, string concatenati
    - `Handle` → a reference according to its tag: `H_GETFIELD`/`H_PUTFIELD` (instance field), `H_GETSTATIC`/`H_PUTSTATIC` (static field), `H_INVOKEVIRTUAL`, `H_INVOKESTATIC`, `H_INVOKESPECIAL`, `H_NEWINVOKESPECIAL` (constructor `<init>`), `H_INVOKEINTERFACE`. The tag and `Handle.isInterface()` give the expected static-ness and interface-ness, so the link-time checks of §A3.5 apply (e.g. a method reference to a method that changed from static to instance must be reported).
    - `Type` of sort METHOD (a `MethodType`) → TYPE references for every class in the descriptor. Unlike ordinary descriptors, these are resolved eagerly when the call site is linked, so they **are** linkage-relevant.
    - `Type` of sort OBJECT/ARRAY (a class constant) → TYPE reference.
-   - `ConstantDynamic` → recurse into its bootstrap method and arguments.
+   - `ConstantDynamic` → recurse into its bootstrap method and arguments; a class in its own field descriptor → TYPE reference.
    - `String` → STRING_CONSTANT (other primitive constants are ignored).
 3. **The call site descriptor:** classes in an `invokedynamic`'s own descriptor are resolved when the call site is linked → TYPE references.
 4. **Lambdas and method references** (bootstrap `LambdaMetafactory.metafactory` or `altMetafactory`): the functional interface is the return type of the call site descriptor, its method name is the `invokedynamic`'s name, and its erased signature is bootstrap argument 0. Also produce an **interface method reference** for that name + erased descriptor on the functional interface. If the target artifact renames or changes the abstract method of a functional interface that other artifacts implement with lambdas, the generated lambda class no longer implements it → `AbstractMethodError` at call time (code `LAMBDA_INTERFACE_MISMATCH`). For `altMetafactory`, also cover the extra marker interfaces and bridge method types in its arguments.
+   The check: the generated class implements one method named like the call site for the SAM descriptor and each bridge descriptor. It's a mismatch if the SAM no longer resolves as an interface method, or if the functional interface or a marker interface has an abstract method (after default methods and public `Object` methods are taken into account) that isn't one of those.
 5. **Runtime error reported:** a broken reference inside a call site fails when that call site is first executed, as `BootstrapMethodError` wrapping the underlying error. Set `expectedRuntimeError` accordingly (e.g. `java.lang.BootstrapMethodError: java.lang.NoSuchMethodError`), and say "via lambda / method reference" or "via invokedynamic bootstrap" in the message so authors can find the code.
 
 These references are stored in the index file like any other (§A6.2), and `search --refs-to` returns them, marked with how they were reached.
 Descriptor-only type mentions (parameter/return types) are **not** linkage-relevant on their own. Record them for `search`, but don't report them in `check-linkage-errors` (the JVM resolves them lazily).
 
 ### A3.4 Worlds
-A **World** is an ordered set of artifacts used for resolution: `platform` + `jdk` + the classpath. Class lookup by internal name returns the first definition in deterministic order. Duplicate definitions across artifacts must be recorded (exposed by `search --duplicates`). In `check-linkage-errors`, a class defined in the target artifact wins over copies elsewhere.
+A **World** is an ordered set of artifacts used for resolution: `platform` + `jdk` + the classpath. Class lookup by internal name returns the first definition in deterministic order. Duplicate definitions across artifacts must be recorded (exposed by `search --duplicates`). In `check-linkage-errors`, a class defined in the target artifact wins over copies elsewhere. Exception: `java/**` classes always come from the JDK (the JVM refuses to define them in any other loader).
 
 Indexing must be done **once per jar** and shared between the "old" and "new" worlds (they differ only in the target artifacts). Parallelize jar parsing.
 
@@ -166,6 +171,10 @@ The result is tri-state:
 - `RESOLVED(member, declaringClass)`
 - `FAILED(reason)`: definitively broken (all classes on the lookup path were known).
 - `UNKNOWN(missingClass)`: the lookup reached a class that isn't in the World (e.g. a platform class when no platform jars were given, or a library that isn't on the classpath).
+
+A class that isn't in the World is `FAILED` (MISSING_CLASS), not `UNKNOWN`, when its name is defined by the target artifact in OLD or NEW: the target is the authority on its own classes, so a class it removed is definitely missing.
+
+Access checks approximate the runtime package by the package name (class loaders aren't modelled).
 
 On `RESOLVED`, also run the link-time checks that turn into runtime errors:
 | Check | Runtime error |
@@ -207,7 +216,7 @@ bytesearch check-linkage-errors
 ```
 - `--new` is required unless `--all` is given.
 - If `--old` is omitted, use the target artifact from `--classpath`/`--index` (an index stores every artifact's indexed version, so no extra input is needed).
-- **Target auto-detection:** the classpath artifact that shares the most class names with `--new` (require ≥ 50% overlap, otherwise error and ask for `--target`).
+- **Target auto-detection:** the classpath artifact that shares the most class names with `--new` (require ≥ 50% overlap, otherwise error and ask for `--target`). With several `--new` jars, detection runs for each. `--target` may be repeated.
 - The target artifact(s) must always be removed from the classpath so old and new versions are never loaded together.
 - `--old` and `--new` are always parsed from jars (they're small and come from the PR's own builds).
 - Exit codes: `0` no failing findings, `1` failing findings, `2` usage/internal error (including an unreadable index file).
@@ -222,7 +231,9 @@ For **every reference in every consumer class** (all classpath classes outside t
 | RESOLVED | RESOLVED, checks pass | ok |
 | RESOLVED | FAILED or link check fails | **ERROR**: newly broken |
 | RESOLVED | UNKNOWN | **WARNING**: member no longer found in the artifact; may exist in a platform class that wasn't provided (§A4.7) |
-| FAILED/UNKNOWN | anything | pre-existing, not the PR's fault: counted, listed only with `--show-preexisting` |
+| FAILED/UNKNOWN, or a link check fails | anything | pre-existing, not the PR's fault: counted, listed only with `--show-preexisting` (as INFO findings with `preexisting: true`, which never affect the exit code) |
+
+Consumer classes are all classes of the classpath artifacts outside the target, including copies shadowed by an earlier duplicate; platform and JDK classes are not consumers.
 
 Resolving *every* reference (not just ones whose owner is a target class) is deliberate. It catches references that go through inheritance, e.g. a consumer calling `ConsumerSub.foo()` where `foo` is inherited from a target class. Memoization makes this cheap; only references whose resolution path touches a target class can differ, so an optimization that skips references not touching any class defined in old ∪ new is allowed **if** it's provably equivalent.
 
@@ -283,13 +294,17 @@ A **Finding**:
 ```
 severity      ERROR | WARNING | INFO
 code          e.g. MISSING_CLASS, MISSING_METHOD, MISSING_FIELD, STATIC_MISMATCH,
-              ITF_MISMATCH, ILLEGAL_ACCESS, FINAL_FIELD_WRITE, FINAL_CLASS_EXTENDED,
+              ITF_MISMATCH, ILLEGAL_ACCESS, FINAL_FIELD_WRITE, ABSTRACT_INSTANTIATION (`new` on an
+              abstract class or interface), CLASS_INTERFACE_MISMATCH (superclass is an interface, or
+              implemented interface is a class), FINAL_CLASS_EXTENDED,
               FINAL_METHOD_OVERRIDDEN, ABSTRACT_NOT_IMPLEMENTED, OVERRIDE_LOST,
               MIXIN_TARGET_MISSING, MIXIN_SHADOW_MISSING, MIXIN_SELECTOR_NO_MATCH,
               MIXIN_AT_NO_MATCH, MIXIN_ACCESSOR_MISSING, OUTGOING_UNRESOLVED,
               LAMBDA_INTERFACE_MISMATCH, REFLECTION_MEMBER_MISSING, STRING_CLASS_MISSING,
               PLATFORM_UNKNOWN
-consumerArtifact, consumerVersion, consumerClass, consumerMethod, line, sourceFile
+consumerArtifact, consumerVersion, consumerClass, consumerMethod, lines, sourceFile, sourceUrl
+via           how the reference was reached (DIRECT | INVOKEDYNAMIC | CONSTANT_DYNAMIC | LDC)
+preexisting   true only for findings listed by --show-preexisting
 targetArtifact, targetMember (owner.name desc)
 expectedRuntimeError  e.g. "java.lang.NoSuchMethodError"
 message       human readable

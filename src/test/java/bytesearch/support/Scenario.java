@@ -1,0 +1,194 @@
+package bytesearch.support;
+
+import bytesearch.analysis.CheckLinkageErrors;
+import bytesearch.analysis.LinkageOptions;
+import bytesearch.report.Finding;
+import bytesearch.report.Report;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/**
+ * A check-linkage-errors fixture: a target artifact in an old and a new version, consumers compiled against the
+ * old one, and optionally platform classes and compile-only stubs.
+ */
+public final class Scenario {
+
+    private final Path dir;
+    private final List<String> platform = new ArrayList<>();
+    private final List<String> stubs = new ArrayList<>();
+    private final List<String> oldSources = new ArrayList<>();
+    private final List<String> newSources = new ArrayList<>();
+    private final List<String> consumerSources = new ArrayList<>();
+    private final Map<String, byte[]> consumerClasses = new LinkedHashMap<>();
+    private final Map<String, byte[]> oldClasses = new LinkedHashMap<>();
+    private final Map<String, byte[]> newClasses = new LinkedHashMap<>();
+    private int release = 17;
+    private int consumerRelease = -1;
+    private boolean passPlatform = true;
+    private Consumer<LinkageOptions.Builder> options = b -> { };
+    private Path classpathDir;
+    private Path newJar;
+    private Path oldJar;
+    private Path platformJar;
+    private String log = "";
+
+    public Scenario(Path dir) {
+        this.dir = dir;
+    }
+
+    public Scenario release(int value) {
+        release = value;
+        return this;
+    }
+
+    public Scenario consumerRelease(int value) {
+        consumerRelease = value;
+        return this;
+    }
+
+    public Scenario platform(String... sources) {
+        platform.addAll(List.of(sources));
+        return this;
+    }
+
+    /** Sources the consumer is compiled against that are not on the checked classpath. */
+    public Scenario stub(String... sources) {
+        stubs.addAll(List.of(sources));
+        return this;
+    }
+
+    public Scenario old(String... sources) {
+        oldSources.addAll(List.of(sources));
+        return this;
+    }
+
+    public Scenario newer(String... sources) {
+        newSources.addAll(List.of(sources));
+        return this;
+    }
+
+    /** The same sources in old and new. */
+    public Scenario both(String... sources) {
+        return old(sources).newer(sources);
+    }
+
+    public Scenario consumer(String... sources) {
+        consumerSources.addAll(List.of(sources));
+        return this;
+    }
+
+    public Scenario consumerClass(String internalName, byte[] bytes) {
+        consumerClasses.put(internalName + ".class", bytes);
+        return this;
+    }
+
+    public Scenario oldClass(String internalName, byte[] bytes) {
+        oldClasses.put(internalName + ".class", bytes);
+        return this;
+    }
+
+    public Scenario newClass(String internalName, byte[] bytes) {
+        newClasses.put(internalName + ".class", bytes);
+        return this;
+    }
+
+    public Scenario withoutPlatformOption() {
+        passPlatform = false;
+        return this;
+    }
+
+    public Scenario options(Consumer<LinkageOptions.Builder> value) {
+        options = value;
+        return this;
+    }
+
+    /** Compiles everything and writes the jars; idempotent. */
+    public Scenario build() {
+        if (classpathDir != null) {
+            return this;
+        }
+        classpathDir = dir.resolve("classpath");
+        final List<Path> base = new ArrayList<>();
+        if (!platform.isEmpty()) {
+            platformJar = Fixture.writeJar(dir.resolve("platform/platform.jar"),
+                    Fixture.compile(release, List.of(), platform));
+            base.add(platformJar);
+        }
+        final Map<String, byte[]> oldEntries = new LinkedHashMap<>(Fixture.compile(release, base, oldSources));
+        oldEntries.putAll(oldClasses);
+        oldJar = Fixture.writeJar(classpathDir.resolve("target.jar"), oldEntries);
+        final Map<String, byte[]> newEntries = new LinkedHashMap<>(Fixture.compile(release, base, newSources));
+        newEntries.putAll(newClasses);
+        newJar = Fixture.writeJar(dir.resolve("new/target-new.jar"), newEntries);
+        final List<Path> consumerClasspath = new ArrayList<>(base);
+        consumerClasspath.add(oldJar);
+        if (!stubs.isEmpty()) {
+            consumerClasspath.add(Fixture.writeJar(dir.resolve("stubs/stubs.jar"),
+                    Fixture.compile(release, base, stubs)));
+        }
+        final Map<String, byte[]> consumerEntries = new LinkedHashMap<>(Fixture.compile(
+                consumerRelease > 0 ? consumerRelease : release, consumerClasspath, consumerSources));
+        consumerEntries.putAll(consumerClasses);
+        if (!consumerEntries.isEmpty()) {
+            Fixture.writeJar(classpathDir.resolve("consumer.jar"), consumerEntries);
+        }
+        return this;
+    }
+
+    public LinkageOptions.Builder baseOptions() {
+        build();
+        final LinkageOptions.Builder builder = LinkageOptions.builder()
+                .newJars(List.of(newJar.toString()))
+                .classpath(List.of(classpathDir.toString()));
+        if (platformJar != null && passPlatform) {
+            builder.platform(List.of(platformJar.toString()));
+        }
+        options.accept(builder);
+        return builder;
+    }
+
+    public Report run() {
+        return run(baseOptions().build());
+    }
+
+    public Report run(LinkageOptions linkageOptions) {
+        final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        final Report report = new CheckLinkageErrors(new PrintStream(buffer, true, StandardCharsets.UTF_8))
+                .run(linkageOptions);
+        log = buffer.toString(StandardCharsets.UTF_8);
+        return report;
+    }
+
+    /** Findings that aren't pre-existing. */
+    public List<Finding> findings() {
+        return run().findings().stream().filter(f -> !f.preexisting()).toList();
+    }
+
+    public Path classpathDir() {
+        return build().classpathDir;
+    }
+
+    public Path newJar() {
+        return build().newJar;
+    }
+
+    public Path oldJar() {
+        return build().oldJar;
+    }
+
+    public Path platformJar() {
+        return build().platformJar;
+    }
+
+    public String log() {
+        return log;
+    }
+}

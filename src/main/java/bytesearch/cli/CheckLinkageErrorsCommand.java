@@ -1,0 +1,143 @@
+package bytesearch.cli;
+
+import bytesearch.analysis.CheckLinkageErrors;
+import bytesearch.analysis.LinkageOptions;
+import bytesearch.report.FailOn;
+import bytesearch.report.JsonRenderer;
+import bytesearch.report.Renderer;
+import bytesearch.report.Report;
+import bytesearch.report.TextRenderer;
+import picocli.CommandLine.ArgGroup;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
+import picocli.CommandLine.Spec;
+import picocli.CommandLine.Model.CommandSpec;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+
+@Command(name = "check-linkage-errors", mixinStandardHelpOptions = true,
+        description = "Reports references from other artifacts that a change to one artifact newly breaks.")
+final class CheckLinkageErrorsCommand implements Callable<Integer> {
+
+    @Spec
+    private CommandSpec spec;
+
+    @Option(names = "--new", arity = "1..*", required = true, paramLabel = "<jar|dir>",
+            description = "The changed artifact as built by the change.")
+    private List<String> newJars = new ArrayList<>();
+
+    @Option(names = "--old", arity = "1..*", paramLabel = "<jar|dir>",
+            description = "The same artifact before the change. Default: the target artifact on the classpath.")
+    private List<String> oldJars = new ArrayList<>();
+
+    @Option(names = {"--classpath", "-cp"}, arity = "1..*", required = true, paramLabel = "<jar|dir>",
+            description = "The other artifacts. A directory is scanned non-recursively, dir/** recursively.")
+    private List<String> classpath = new ArrayList<>();
+
+    @Option(names = "--metadata", paramLabel = "<file>", description = "Metadata file for the --classpath jars.")
+    private Path metadata;
+
+    @Option(names = "--target", paramLabel = "<name>",
+            description = "Artifact name of the changed artifact on the classpath. Auto-detected if omitted.")
+    private List<String> targets = new ArrayList<>();
+
+    @Option(names = "--platform", arity = "1..*", paramLabel = "<jar|dir>",
+            description = "Classes the runtime provides that aren't part of the classpath.")
+    private List<String> platform = new ArrayList<>();
+
+    @Option(names = "--jdk8-rt", paramLabel = "<rt.jar>",
+            description = "A Java 8 rt.jar, consulted after the running JVM's classes.")
+    private Path jdk8Rt;
+
+    @Option(names = "--ignore-package", paramLabel = "<prefix>",
+            description = "Package prefix whose classes are not checked as consumers (e.g. shaded libraries).")
+    private List<String> ignorePackages = new ArrayList<>();
+
+    @ArgGroup(exclusive = false, multiplicity = "0..*")
+    private List<OutputSpec> outputs = new ArrayList<>();
+
+    @Option(names = "--show-preexisting", description = "Also list breakage that already existed before the change.")
+    private boolean showPreexisting;
+
+    @Option(names = "--fail-on", paramLabel = "error|warning|never", defaultValue = "error",
+            description = "Lowest severity that makes the exit code 1. Default: ${DEFAULT-VALUE}.")
+    private FailOn failOn;
+
+    @Option(names = "--verbose", description = "Print timings and duplicate-package statistics.")
+    private boolean verbose;
+
+    @Override
+    public Integer call() {
+        final PrintStream log = new PrintStream(System.err, true, StandardCharsets.UTF_8);
+        final LinkageOptions options = LinkageOptions.builder()
+                .newJars(newJars)
+                .oldJars(oldJars)
+                .classpath(classpath)
+                .platform(platform)
+                .metadata(metadata)
+                .targets(targets)
+                .jdk8Rt(jdk8Rt)
+                .ignorePackages(ignorePackages)
+                .showPreexisting(showPreexisting)
+                .verbose(verbose)
+                .build();
+        final Report report = new CheckLinkageErrors(log).run(options);
+        final List<OutputSpec> specs = outputs.isEmpty() ? List.of(new OutputSpec()) : outputs;
+        for (final OutputSpec output : specs) {
+            final String rendered = output.format.renderer().render(report);
+            if (output.file == null) {
+                spec.commandLine().getOut().print(rendered);
+                spec.commandLine().getOut().flush();
+            } else {
+                write(output.file, rendered);
+            }
+        }
+        return failOn.fails(report) ? Main.EXIT_FINDINGS : Main.EXIT_OK;
+    }
+
+    private static void write(Path file, String content) {
+        try {
+            final Path parent = file.toAbsolutePath().getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            Files.writeString(file, content, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot write " + file + ": " + e.getMessage(), e);
+        }
+    }
+
+    enum Format {
+        TEXT(new TextRenderer()),
+        JSON(new JsonRenderer());
+
+        private final Renderer renderer;
+
+        Format(Renderer renderer) {
+            this.renderer = renderer;
+        }
+
+        Renderer renderer() {
+            return renderer;
+        }
+    }
+
+    static final class OutputSpec {
+
+        @Option(names = "--format", required = true, paramLabel = "text|json",
+                description = "Output format; repeat --format/--output pairs for several reports.")
+        private Format format = Format.TEXT;
+
+        @Option(names = "--output", paramLabel = "<file>",
+                description = "File for the preceding --format. Default: standard output.")
+        private Path file;
+    }
+}
