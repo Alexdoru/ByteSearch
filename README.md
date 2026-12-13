@@ -94,19 +94,17 @@ a single `.bsindex` file:
 
 ```
 java -jar bytesearch-<version>-all.jar index --classpath "path/to/jars/**" [--platform path/to/platform/jars] \
-  [--metadata metadata.json] [--previous deps.bsindex] --out deps.bsindex [--info-out deps.json]
+  [--metadata metadata.json] --out deps.bsindex [--info-out deps.json]
 java -jar bytesearch-<version>-all.jar index-info deps.bsindex [--json]
 java -jar bytesearch-<version>-all.jar check-linkage-errors --index deps.bsindex --new build/libs/my-artifact.jar
 ```
 
+- The index is always built from scratch from the given jars.
 - The index holds everything the checks need from the classpath, including Mixin data, so `--mixins` works with any
   index. `--old` and `--new` are always read from jars. Without `--old`, the indexed version of the changed artifact
   is the baseline.
 - `--metadata` is applied when indexing; reports then take the classpath label, version and missing artifacts from the
   index. A `--metadata` given to `check-linkage-errors` applies to its `--classpath` jars only.
-- `--previous`: an incremental build. Jars whose sha256 is unchanged are taken from the previous index instead of being
-  parsed again. That needs the same ByteSearch version (and the same `reflectionApis` from `--config`); otherwise the
-  index is rebuilt in full, with a warning. `--previous` and `--out` may be the same file.
 - `--info-out` writes a small JSON (`formatVersion`, `toolVersion`, `sha256`, `label`, `version`, `created`,
   `artifacts`, `missing`) for workflows that publish and download index files. `index-info --json` prints the same.
 - An index file can only be read by a ByteSearch version with the same index format. Otherwise ByteSearch exits with
@@ -114,8 +112,8 @@ java -jar bytesearch-<version>-all.jar check-linkage-errors --index deps.bsindex
 - `reflectionApis` facts for the reflection heuristics (M6) will be stored at index time: config files given later to
   `check-linkage-errors` can only use facts the index has.
 
-Measured on 248 jars from a Gradle cache (1.3 GB, 328,802 classes): the index is 135.5 MB and takes 6 s to build
-(4 s incremental with no change), and loading it takes 0.9 s instead of 3.6 s for parsing the jars.
+Measured on 248 jars from a Gradle cache (1.3 GB, 328,802 classes): the index is 135.5 MB and takes 6 s to build, and
+loading it takes 0.9 s instead of 3.6 s for parsing the jars.
 
 ## CI
 

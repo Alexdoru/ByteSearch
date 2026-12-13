@@ -395,7 +395,7 @@ The index file is the serialized index of a World (§A3.4): every classpath arti
 - Loading a whole index file must take well under the 2 minute CI budget (target: < 20 s on a GitHub runner).
 - Reading must reject a mismatched `formatVersion` with a clear error stating which tool version is needed (exit code 2).
 - Keep the reader/writer behind an interface so the format can change (or a SQLite export can be added for external tools) without touching analyses.
-- **Incremental builds:** `index --previous <file>` reuses the sections of artifacts whose `sha256` is unchanged. Usually few artifacts change between two builds, so re-indexing is fast. The previous file is only used when it has the same `formatVersion`, `toolVersion` and `reflectionApis` (a newer tool may extract more or differently); otherwise the index is rebuilt in full with a warning. A top-level jar is matched by its `sha256` alone, so a renamed jar is reused too; identity (name, version, ...) always comes from the current metadata file. `--previous` and `--out` may name the same file (the output is written to a temporary file first).
+- The `index` command always builds the file from scratch; there are no incremental builds. The output is written to a temporary file first, so a reader never sees a partial file and `--out` may name the file being replaced.
 
 ### A6.4 Commands
 ```
@@ -404,7 +404,6 @@ bytesearch index
   --platform <jar|dir>...       platform classes
   --metadata <file>             optional metadata file (§A3.2)
   --config <file>...            optional, for extra reflectionApis to extract
-  --previous <index file>       optional, for incremental builds
   --out <file>                  e.g. my-classpath.bsindex
   --info-out <file>             optional: writes the info JSON below
 
@@ -486,7 +485,7 @@ This lists every member of the target artifact used by other artifacts (with cou
    - nested jars, duplicate classes, unparseable class file
 2. **Self-consistency test:** `check-linkage-errors` with `--old` == `--new` over a real classpath must yield zero ERRORs (document how to run it; not part of unit tests because it needs a real classpath).
 3. Golden-file tests for the markdown and JSON renderers.
-4. **Index round-trip:** for the fixture jars (and, manually, a real classpath), `check-linkage-errors` must give identical findings whether the classpath comes from `--classpath` jars or from an index file built from those jars. Also test incremental `index --previous`, and that an index file with a different `formatVersion` is rejected cleanly.
+4. **Index round-trip:** for the fixture jars (and, manually, a real classpath), `check-linkage-errors` must give identical findings whether the classpath comes from `--classpath` jars or from an index file built from those jars. Also test that an index file with a different `formatVersion` is rejected cleanly.
 
 ---
 
@@ -563,7 +562,6 @@ Deliver `integrations/gtnh/daily-build-steps.example.yml`: documented **steps to
   5. Upload **one artifact** named `bytesearch-index` containing `gtnh-daily.bsindex` and `gtnh-daily-index.json` (the info JSON, §A6.4), with the repository's default artifact retention. It's an artifact of the same workflow run as the pack.
   6. Delete the extracted folder.
 - These steps add their run time to the `build` job, which delays the `test` job by the same amount. Measure it on the real pack and report it in `integrations/gtnh/README.md`; the target is under 2 minutes in total. If it's much longer, the fallback is to move steps 3–5 into a separate job fed by a **small** dedicated artifact uploaded from the `build` job (just the extracted mods folder, `daily.json` and `gtnh-assets.json`), never by the bundle.
-- Incremental builds (`--previous`) are optional: they would require downloading the previous successful run's index first. Only consider them if a full `index` takes more than a few minutes.
 
 The info JSON's `version` is the manifest `config` (e.g. `2.10.0-nightly-2026-12-11`), and `make-metadata.py` should also put the daily build's run number into the metadata `label` (e.g. `GTNH daily #1234`) so PR reports can link to the exact run.
 
@@ -619,7 +617,7 @@ java -jar bytesearch.jar search --classpath "<instance>/.minecraft/mods/**" --re
 # Milestones
 1. **M1:** Index + resolution engine + `check-linkage-errors` for references (§A4.2), metadata file, text/json output, fixture tests.
 2. **M2:** hierarchy checks, outgoing check, `--all` mode, Mixin extraction + Mixin checks, markdown report, config file.
-3. **M3:** index file (`index`, reader, `index-info`, info JSON, incremental builds), generic example workflow, README.
+3. **M3:** index file (`index`, reader, `index-info`, info JSON), generic example workflow, README.
 4. **M4:** GTNH integration: platform-classes investigation, `make-metadata.py`, `bytesearch-gtnh.json`, daily build steps, PR workflows (incl. baseline caching and PR comment), GTNH README.
 5. **M5:** `search` and `usages`.
 6. **M6:** reflection/string heuristics, performance pass.

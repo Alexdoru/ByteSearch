@@ -28,25 +28,19 @@ import java.util.Map;
 public final class IndexBuilder {
 
     private final PrintStream log;
-    private final IndexFormat format;
+    private final IndexFormat format = IndexFormat.current();
 
     /** @param log receives warnings */
     public IndexBuilder(PrintStream log) {
-        this(log, IndexFormat.current());
-    }
-
-    IndexBuilder(PrintStream log, IndexFormat format) {
         this.log = log;
-        this.format = format;
     }
 
     /**
-     * @param configs  only their reflectionApis matter: the facts extracted for them are stored in the index
-     * @param previous an earlier index file whose sections are reused for unchanged jars; may be null
-     * @param infoOut  where to write the info JSON; may be null
+     * @param configs only their reflectionApis matter: the facts extracted for them are stored in the index
+     * @param infoOut where to write the info JSON; may be null
      */
     public record Options(List<String> classpath, List<String> platform, Path metadata, List<Path> configs,
-                          Path previous, Path out, Path infoOut) {
+                          Path out, Path infoOut) {
 
         public Options {
             classpath = List.copyOf(classpath);
@@ -55,8 +49,7 @@ public final class IndexBuilder {
         }
     }
 
-    /** @param reused top-level artifacts taken from the previous index instead of being parsed */
-    public record Result(IndexInfo info, IndexSummary summary, int reused, Map<String, Long> timingsMs) {
+    public record Result(IndexInfo info, IndexSummary summary, Map<String, Long> timingsMs) {
     }
 
     public Result run(Options options) {
@@ -70,12 +63,9 @@ public final class IndexBuilder {
                 ? MetadataFile.EMPTY
                 : MetadataLoader.read(options.metadata());
         final String reflectionApis = new Gson().toJson(ConfigLoader.load(options.configs()).reflectionApis());
-        final PreviousIndex previous = options.previous() == null
-                ? null
-                : PreviousIndex.open(format, options.previous(), reflectionApis, diagnostics);
 
         long phase = System.nanoTime();
-        final ArtifactLoader loader = new ArtifactLoader(diagnostics, previous);
+        final ArtifactLoader loader = new ArtifactLoader(diagnostics);
         final List<Artifact> classpath = loader.loadAll(JarInputs.expand(options.classpath()));
         final List<Artifact> platform = loader.loadAll(JarInputs.expand(options.platform()));
         final List<Artifact> classpathAll = new ArrayList<>();
@@ -99,7 +89,7 @@ public final class IndexBuilder {
         for (final String warning : diagnostics.warnings()) {
             log.println("warning: " + warning);
         }
-        return new Result(info, summary, previous == null ? 0 : previous.reusedCount(), timings);
+        return new Result(info, summary, timings);
     }
 
     private static void write(Path file, String content) {

@@ -237,7 +237,7 @@ public final class Scenario {
         final PrintStream quiet = new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8);
         final Path indexFile = dir.resolve("index/run" + ++indexRuns + ".bsindex");
         new IndexBuilder(quiet).run(new IndexBuilder.Options(linkageOptions.classpath(), linkageOptions.platform(),
-                linkageOptions.metadata(), linkageOptions.configs(), null, indexFile, null));
+                linkageOptions.metadata(), linkageOptions.configs(), indexFile, null));
         final Report actual = new CheckLinkageErrors(quiet).run(linkageOptions.toBuilder()
                 .classpath(List.of()).platform(List.of()).metadata(null).index(indexFile).build());
         assertEquals(expected.findings(), actual.findings(), "findings via the index file");

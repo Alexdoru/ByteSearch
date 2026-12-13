@@ -17,7 +17,7 @@ permissions:
 env:
   # Where the other artifacts' index file and its info JSON are published, e.g. assets of a release that a
   # scheduled job updates with: java -jar bytesearch.jar index --classpath <jars> --platform <platform jars>
-  #   --metadata metadata.json --previous deps.bsindex --out deps.bsindex --info-out deps.json
+  #   --metadata metadata.json --out deps.bsindex --info-out deps.json
   INDEX_URL: <https://example.com/deps.bsindex>
   INFO_URL: <https://example.com/deps.json>
   BYTESEARCH_RELEASES: <https://github.com/OWNER/ByteSearch/releases/download>

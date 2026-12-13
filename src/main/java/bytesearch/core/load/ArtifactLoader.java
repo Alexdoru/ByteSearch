@@ -21,16 +21,9 @@ import java.util.zip.ZipInputStream;
 public final class ArtifactLoader {
 
     private final Diagnostics diagnostics;
-    private final Reuse reuse;
 
     public ArtifactLoader(Diagnostics diagnostics) {
-        this(diagnostics, null);
-    }
-
-    /** @param reuse supplies already loaded artifacts by sha256 instead of parsing the jar again; may be null */
-    public ArtifactLoader(Diagnostics diagnostics, Reuse reuse) {
         this.diagnostics = diagnostics;
-        this.reuse = reuse;
     }
 
     /** Loads the given jars in parallel. Returns top-level artifacts in input order; nested ones are their children. */
@@ -46,18 +39,11 @@ public final class ArtifactLoader {
             throw new UncheckedIOException("Cannot read " + jar + ": " + e.getMessage(), e);
         }
         final String fileName = jar.getFileName().toString();
-        final String sha256 = sha256(bytes);
-        if (reuse != null) {
-            final Artifact reused = reuse.find(jar, sha256);
-            if (reused != null) {
-                return reused;
-            }
-        }
-        return load(bytes, sha256, jar, fileName, fileName, null);
+        return load(bytes, jar, fileName, fileName, null);
     }
 
-    private Artifact load(byte[] bytes, String sha256, Path path, String fileName, String origin, Artifact parent) {
-        final Artifact artifact = new Artifact(path, fileName, origin, parent, sha256);
+    private Artifact load(byte[] bytes, Path path, String fileName, String origin, Artifact parent) {
+        final Artifact artifact = new Artifact(path, fileName, origin, parent, sha256(bytes));
         final StringPool pool = new StringPool();
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
             ZipEntry entry;
@@ -77,8 +63,7 @@ public final class ArtifactLoader {
                     }
                 } else if (entryName.endsWith(".jar")) {
                     final String innerName = entryName.substring(entryName.lastIndexOf('/') + 1);
-                    final byte[] inner = zip.readAllBytes();
-                    load(inner, sha256(inner), path, innerName, origin + "!/" + entryName, artifact);
+                    load(zip.readAllBytes(), path, innerName, origin + "!/" + entryName, artifact);
                 }
             }
         } catch (IOException | IllegalArgumentException e) {
@@ -116,12 +101,5 @@ public final class ArtifactLoader {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    /** A source of artifacts loaded before, such as a previous index file. */
-    public interface Reuse {
-
-        /** @return a top-level artifact for this jar with the same contents, or null to parse the jar */
-        Artifact find(Path jar, String sha256);
     }
 }

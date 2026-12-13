@@ -38,10 +38,6 @@ final class IndexCommand implements Callable<Integer> {
             description = "Config files whose reflectionApis are extracted into the index.")
     private List<Path> configs = new ArrayList<>();
 
-    @Option(names = "--previous", paramLabel = "<index file>",
-            description = "An earlier index file; jars with the same sha256 are taken from it instead of parsed.")
-    private Path previous;
-
     @Option(names = "--out", required = true, paramLabel = "<file>", description = "The index file to write.")
     private Path out;
 
@@ -55,14 +51,11 @@ final class IndexCommand implements Callable<Integer> {
     public Integer call() {
         final PrintStream log = new PrintStream(System.err, true, StandardCharsets.UTF_8);
         final IndexBuilder.Result result = new IndexBuilder(log).run(
-                new IndexBuilder.Options(classpath, platform, metadata, configs, previous, out, infoOut));
+                new IndexBuilder.Options(classpath, platform, metadata, configs, out, infoOut));
         final PrintWriter stdout = spec.commandLine().getOut();
-        final long topLevel = result.summary().entries().stream().filter(IndexEntry::topLevel).count();
         final int classes = result.summary().entries().stream().mapToInt(IndexEntry::classCount).sum();
-        stdout.printf(Locale.ROOT, "Indexed %d artifacts (%d classes) into %s: %s%s, %.1f s%n",
+        stdout.printf(Locale.ROOT, "Indexed %d artifacts (%d classes) into %s: %s, %.1f s%n",
                 result.summary().entries().size(), classes, out, ByteSizes.format(result.summary().fileSize()),
-                previous == null ? "" : ", " + result.reused() + " of " + topLevel + " jars reused from "
-                        + previous.getFileName(),
                 result.timingsMs().get("total") / 1000.0);
         if (verbose) {
             result.timingsMs().forEach((name, ms) -> stdout.println("[timing] " + name + ": " + ms + " ms"));
