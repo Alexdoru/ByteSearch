@@ -8,15 +8,17 @@ import java.util.List;
  *
  * @param all             check the whole classpath instead of a change (SPEC §A4.8)
  * @param oldJars         empty to use the target artifact found on the classpath
+ * @param index           index file with classpath and platform artifacts; null for none
  * @param targets         artifact names; empty to auto-detect
  * @param ignorePackages  internal or dotted package prefixes not checked as consumers
  * @param outgoing        run the outgoing check (SPEC §A4.4)
  * @param skipUntouched   see {@link AnalysisContext#skipUntouched()}
  */
 public record LinkageOptions(boolean all, List<String> newJars, List<String> oldJars, List<String> classpath,
-                             List<String> platform, Path metadata, List<Path> configs, List<String> targets,
-                             Path jdk8Rt, List<String> ignorePackages, boolean showPreexisting, boolean showUnknown,
-                             boolean outgoing, boolean mixins, boolean verbose, boolean skipUntouched) {
+                             Path index, List<String> platform, Path metadata, List<Path> configs,
+                             List<String> targets, Path jdk8Rt, List<String> ignorePackages, boolean showPreexisting,
+                             boolean showUnknown, boolean outgoing, boolean mixins, boolean verbose,
+                             boolean skipUntouched) {
 
     public LinkageOptions {
         newJars = List.copyOf(newJars);
@@ -32,12 +34,20 @@ public record LinkageOptions(boolean all, List<String> newJars, List<String> old
         return new Builder();
     }
 
+    public Builder toBuilder() {
+        return new Builder().all(all).newJars(newJars).oldJars(oldJars).classpath(classpath).index(index)
+                .platform(platform).metadata(metadata).configs(configs).targets(targets).jdk8Rt(jdk8Rt)
+                .ignorePackages(ignorePackages).showPreexisting(showPreexisting).showUnknown(showUnknown)
+                .outgoing(outgoing).mixins(mixins).verbose(verbose).skipUntouched(skipUntouched);
+    }
+
     public static final class Builder {
 
         private boolean all;
         private List<String> newJars = List.of();
         private List<String> oldJars = List.of();
         private List<String> classpath = List.of();
+        private Path index;
         private List<String> platform = List.of();
         private Path metadata;
         private List<Path> configs = List.of();
@@ -68,6 +78,11 @@ public record LinkageOptions(boolean all, List<String> newJars, List<String> old
 
         public Builder classpath(List<String> value) {
             classpath = value;
+            return this;
+        }
+
+        public Builder index(Path value) {
+            index = value;
             return this;
         }
 
@@ -132,8 +147,8 @@ public record LinkageOptions(boolean all, List<String> newJars, List<String> old
         }
 
         public LinkageOptions build() {
-            return new LinkageOptions(all, newJars, oldJars, classpath, platform, metadata, configs, targets, jdk8Rt,
-                    ignorePackages, showPreexisting, showUnknown, outgoing, mixins, verbose, skipUntouched);
+            return new LinkageOptions(all, newJars, oldJars, classpath, index, platform, metadata, configs, targets,
+                    jdk8Rt, ignorePackages, showPreexisting, showUnknown, outgoing, mixins, verbose, skipUntouched);
         }
     }
 }

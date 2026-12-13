@@ -221,6 +221,7 @@ bytesearch check-linkage-errors
 - **Target auto-detection:** the classpath artifact that shares the most class names with `--new` (require ≥ 50% overlap, otherwise error and ask for `--target`). With several `--new` jars, detection runs for each. `--target` may be repeated.
 - The target artifact(s) must always be removed from the classpath so old and new versions are never loaded together.
 - `--old` and `--new` are always parsed from jars (they're small and come from the PR's own builds).
+- With both `--index` and `--classpath`, a jar replaces the index artifacts with the same (top-level) name, at their place in the lookup order; `--platform` jars and the index's platform artifacts work the same way. `--metadata` applies to the `--classpath` jars only: reports take the classpath `label`/`version` from `--metadata` if it has them, otherwise from the index, and list the `missing` artifacts of both. The JSON report names the index file it used (`index`: file, formatVersion, toolVersion, created).
 - Exit codes: `0` no failing findings, `1` failing findings, `2` usage/internal error (including an unreadable index file).
 
 ### A4.2 Core principle: diff the two worlds
@@ -382,17 +383,19 @@ The index file is the serialized index of a World (§A3.4): every classpath arti
 - **Members:** fields and methods with name, descriptor and access flags; the method annotations analyses use (Mixin/MixinExtras annotations with all their attributes, §A5).
 - **References** per method: kind, owner, name, desc, opcode, `itf` flag, line numbers. That's also enough to evaluate `@At(INVOKE/FIELD/NEW)` against classpath method bodies for the outgoing mixin check, since `@At` matching only needs those instructions. Method bodies themselves aren't stored.
 - **Mixin data and reflection facts are always stored**, even though their checks are opt-in, so `--mixins`/`--reflection` work against any index file.
-- **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. (Configs given later to `check-linkage-errors` can only use facts the index has; document this.)
-- **String constants** per artifact, deduplicated, with locations (for `search --strings` and §A4.6).
+- **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. (Configs given later to `check-linkage-errors` can only use facts the index has; document this.) Until M6 implements the heuristics, no facts are extracted; the header already records the `reflectionApis` the index was built with, and M6 bumps `formatVersion`.
+- **String constants** per artifact, deduplicated, with locations (for `search --strings` and §A4.6). They're stored as the STRING_CONSTANT references of each method (so with class, method and line), and each string is stored once per artifact in its string pool.
 - **Mixin config JSON data** (§A5).
 
 ### A6.3 Format
-- Compact binary format with a per-file string pool, organized as **one section per artifact**, plus the header and an artifact table of contents (offsets) so an artifact can be loaded or skipped individually.
-- Compressed with a pure-Java codec (gzip/Deflater by default; no native libraries). Report the size; budget is roughly **< 150 MB compressed** for ~250 jars, to be measured in M3 and revisited if exceeded.
+- Compact binary format organized as **one section per artifact**, plus the header and an artifact table of contents (offsets) so an artifact can be loaded or skipped individually. Each section has its own string pool (rather than one per file), so sections are self-contained; strings are interned across artifacts when loaded.
+- Compressed with a pure-Java codec (gzip/Deflater by default; no native libraries). The header with the table of contents and each section are deflated separately, so skipping an artifact doesn't mean inflating it. Report the size; budget is roughly **< 150 MB compressed** for ~250 jars, to be measured in M3 and revisited if exceeded.
+  - Measured in M3 on 248 jars from a Gradle cache (1.3 GB, 265 artifacts with nested jars, 328,802 classes): 135.5 MB, built in 6 s, loaded in 0.9 s (parsing the jars: 3.6 s).
+- The file starts with a magic number, `formatVersion` and `toolVersion`; every future format must keep that prefix, so any tool version can say which version a file needs.
 - Loading a whole index file must take well under the 2 minute CI budget (target: < 20 s on a GitHub runner).
 - Reading must reject a mismatched `formatVersion` with a clear error stating which tool version is needed (exit code 2).
 - Keep the reader/writer behind an interface so the format can change (or a SQLite export can be added for external tools) without touching analyses.
-- **Incremental builds:** `index --previous <file>` reuses the sections of artifacts whose `sha256` is unchanged. Usually few artifacts change between two builds, so re-indexing is fast.
+- **Incremental builds:** `index --previous <file>` reuses the sections of artifacts whose `sha256` is unchanged. Usually few artifacts change between two builds, so re-indexing is fast. The previous file is only used when it has the same `formatVersion`, `toolVersion` and `reflectionApis` (a newer tool may extract more or differently); otherwise the index is rebuilt in full with a warning. A top-level jar is matched by its `sha256` alone, so a renamed jar is reused too; identity (name, version, ...) always comes from the current metadata file. `--previous` and `--out` may name the same file (the output is written to a temporary file first).
 
 ### A6.4 Commands
 ```
@@ -406,6 +409,7 @@ bytesearch index
   --info-out <file>             optional: writes the info JSON below
 
 bytesearch index-info <index file>   print header, artifacts, versions, sizes
+  --json                        print the info JSON below instead
 ```
 **Info JSON** (`--info-out`), for CI workflows that publish and consume index files:
 ```json
@@ -413,7 +417,7 @@ bytesearch index-info <index file>   print header, artifacts, versions, sizes
   "label": "GTNH daily", "version": "2.10.0-nightly-2026-12-11",
   "created": "...", "artifacts": 248, "missing": ["SomePrivateMod"] }
 ```
-Publishing steps may add fields (such as download URLs) before uploading it; the tool never reads URLs.
+`artifacts` counts every artifact in the index: classpath and platform, nested jars included. Publishing steps may add fields (such as download URLs) before uploading it; the tool never reads URLs.
 
 ### A6.5 Tool/index version coupling
 A CI workflow that downloads a published index should run **the same tool version that built it** (`toolVersion` in the info JSON), unless it pins a version. If the tool can't read the index (format mismatch), it exits with code 2 and a clear message naming the required version, so workflows can report an infrastructure error rather than a PR failure.

@@ -14,6 +14,7 @@ import bytesearch.core.model.ClassInfo;
 import bytesearch.core.resolve.ReferenceEvaluator;
 import bytesearch.core.world.ClassIndex;
 import bytesearch.core.world.World;
+import bytesearch.index.IndexHeader;
 import bytesearch.metadata.MetadataFile;
 import bytesearch.metadata.MetadataLoader;
 import bytesearch.mixin.MixinRegistry;
@@ -61,16 +62,16 @@ public final class CheckLinkageErrors {
         final Config config = ConfigLoader.load(options.configs());
 
         long phase = System.nanoTime();
-        final List<Artifact> classpathTops = loader.loadAll(JarInputs.expand(options.classpath()));
-        final List<Artifact> platformTops = loader.loadAll(JarInputs.expand(options.platform()));
+        final ClasspathSources.Loaded sources = ClasspathSources.load(options.classpath(), options.platform(),
+                options.index(), metadata, loader, diagnostics);
+        final List<Artifact> classpathTops = sources.classpath();
         final List<Artifact> newTops = loader.loadAll(JarInputs.expand(options.newJars()));
         final List<Artifact> oldTops = loader.loadAll(JarInputs.expand(options.oldJars()));
         final Artifact rtJar = options.jdk8Rt() == null ? null : loader.load(options.jdk8Rt());
         timings.put("load", millisSince(phase));
 
         final List<Artifact> classpathAll = TargetDetector.flatten(classpathTops);
-        final List<Artifact> platformAll = TargetDetector.flatten(platformTops);
-        MetadataLoader.apply(metadata, classpathAll, diagnostics);
+        final List<Artifact> platformAll = TargetDetector.flatten(sources.platform());
 
         phase = System.nanoTime();
         final List<Artifact> removed = options.all()
@@ -140,13 +141,13 @@ public final class CheckLinkageErrors {
         for (final String warning : diagnostics.warnings()) {
             log.println("warning: " + warning);
         }
-        return report(options, metadata, timings, findings, preexisting, unknown, diagnostics, newAll, oldAll,
-                consumers, platformAll, rtJar);
+        return report(options, metadata, sources.index(), timings, findings, preexisting, unknown, diagnostics,
+                newAll, oldAll, consumers, platformAll, rtJar);
     }
 
     private static void validate(LinkageOptions options) {
-        if (options.classpath().isEmpty()) {
-            throw new UsageException("--classpath is required");
+        if (options.classpath().isEmpty() && options.index() == null) {
+            throw new UsageException("--classpath or --index is required");
         }
         if (options.all()) {
             if (!options.newJars().isEmpty() || !options.oldJars().isEmpty() || !options.targets().isEmpty()) {
@@ -157,10 +158,10 @@ public final class CheckLinkageErrors {
         }
     }
 
-    private static Report report(LinkageOptions options, MetadataFile metadata, Map<String, Long> timings,
-                                 List<Finding> findings, int preexisting, int unknown, Diagnostics diagnostics,
-                                 List<Artifact> newAll, List<Artifact> oldAll, List<Artifact> consumers,
-                                 List<Artifact> platformAll, Artifact rtJar) {
+    private static Report report(LinkageOptions options, MetadataFile metadata, IndexHeader index,
+                                 Map<String, Long> timings, List<Finding> findings, int preexisting, int unknown,
+                                 Diagnostics diagnostics, List<Artifact> newAll, List<Artifact> oldAll,
+                                 List<Artifact> consumers, List<Artifact> platformAll, Artifact rtJar) {
         final List<Report.Input> inputs = new ArrayList<>();
         addInputs(inputs, "TARGET_NEW", newAll);
         addInputs(inputs, "TARGET_OLD", oldAll);
@@ -169,15 +170,25 @@ public final class CheckLinkageErrors {
         if (rtJar != null) {
             addInputs(inputs, "JDK8_RT", List.of(rtJar));
         }
-        final List<Report.MissingArtifact> missing = metadata.missing().stream()
+        final List<MetadataFile.Missing> allMissing = new ArrayList<>();
+        if (index != null) {
+            allMissing.addAll(index.missing());
+        }
+        allMissing.addAll(metadata.missing());
+        final List<Report.MissingArtifact> missing = allMissing.stream()
                 .map(m -> new Report.MissingArtifact(m.name(), m.version(), m.reason()))
+                .distinct()
                 .toList();
+        final boolean fromMetadata = index == null || metadata.label() != null || metadata.version() != null;
         final Report.Counts counts = new Report.Counts(
                 count(findings, Severity.ERROR), count(findings, Severity.WARNING), count(findings, Severity.INFO),
                 preexisting, unknown, (int) findings.stream().filter(Finding::ignored).count());
+        final Report.IndexFile indexFile = index == null ? null : new Report.IndexFile(
+                options.index().getFileName().toString(), index.formatVersion(), index.toolVersion(), index.created());
         return new Report("bytesearch", ToolInfo.version(), "check-linkage-errors", options.all() ? "all" : "diff",
-                metadata.label(), metadata.version(), !platformAll.isEmpty(), inputs, missing, timings, counts,
-                findings, diagnostics.warnings());
+                fromMetadata ? metadata.label() : index.label(), fromMetadata ? metadata.version() : index.version(),
+                !platformAll.isEmpty(), indexFile, inputs, missing, timings, counts, findings,
+                diagnostics.warnings());
     }
 
     private static void addInputs(List<Report.Input> inputs, String role, List<Artifact> artifacts) {

@@ -29,7 +29,7 @@ class MarkdownRendererTest {
     private static Report report(List<Finding> findings) {
         final int errors = (int) findings.stream().filter(f -> f.severity() == Severity.ERROR).count();
         final int warnings = (int) findings.stream().filter(f -> f.severity() == Severity.WARNING).count();
-        return new Report("bytesearch", "1.0", "check-linkage-errors", "diff", null, null, true, List.of(), List.of(),
+        return new Report("bytesearch", "1.0", "check-linkage-errors", "diff", null, null, true, null, List.of(), List.of(),
                 Map.of(), new Report.Counts(errors, warnings, 0, 0, 0, 0), findings, List.of());
     }
 

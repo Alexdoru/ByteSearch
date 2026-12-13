@@ -2,10 +2,12 @@ package bytesearch.support;
 
 import bytesearch.analysis.CheckLinkageErrors;
 import bytesearch.analysis.LinkageOptions;
+import bytesearch.index.IndexBuilder;
 import bytesearch.report.Finding;
 import bytesearch.report.Report;
 
 import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -14,6 +16,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * A check-linkage-errors fixture: a target artifact in an old and a new version, consumers compiled against the
@@ -44,6 +48,7 @@ public final class Scenario {
     private Path oldJar;
     private Path platformJar;
     private String log = "";
+    private int indexRuns;
 
     public Scenario(Path dir) {
         this.dir = dir;
@@ -213,12 +218,35 @@ public final class Scenario {
         return run(baseOptions().build());
     }
 
+    /**
+     * Runs the check and, unless the options already use an index, runs it again with the classpath and platform
+     * read from an index file built from them, which must give the same report (SPEC §A9 index round-trip).
+     */
     public Report run(LinkageOptions linkageOptions) {
         final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         final Report report = new CheckLinkageErrors(new PrintStream(buffer, true, StandardCharsets.UTF_8))
                 .run(linkageOptions);
         log = buffer.toString(StandardCharsets.UTF_8);
+        if (linkageOptions.index() == null) {
+            assertSameViaIndex(linkageOptions, report);
+        }
         return report;
+    }
+
+    private void assertSameViaIndex(LinkageOptions linkageOptions, Report expected) {
+        final PrintStream quiet = new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8);
+        final Path indexFile = dir.resolve("index/run" + ++indexRuns + ".bsindex");
+        new IndexBuilder(quiet).run(new IndexBuilder.Options(linkageOptions.classpath(), linkageOptions.platform(),
+                linkageOptions.metadata(), linkageOptions.configs(), null, indexFile, null));
+        final Report actual = new CheckLinkageErrors(quiet).run(linkageOptions.toBuilder()
+                .classpath(List.of()).platform(List.of()).metadata(null).index(indexFile).build());
+        assertEquals(expected.findings(), actual.findings(), "findings via the index file");
+        assertEquals(expected.counts(), actual.counts(), "counts via the index file");
+        assertEquals(expected.inputs(), actual.inputs(), "inputs via the index file");
+        assertEquals(expected.label(), actual.label());
+        assertEquals(expected.classpathVersion(), actual.classpathVersion());
+        assertEquals(expected.missing(), actual.missing());
+        assertEquals(expected.platformProvided(), actual.platformProvided());
     }
 
     /** Findings that aren't pre-existing. */

@@ -1,0 +1,87 @@
+# Example: check that a pull request doesn't break other artifacts that use this one.
+#
+# Inputs the workflow has to provide (all downloading happens here; ByteSearch only reads local paths):
+#   - the PR's build of the artifact and the base branch's build of it,
+#   - the other artifacts: a published ByteSearch index file (.bsindex) plus its info JSON, or a folder of jars,
+#   - the ByteSearch jar, preferably the version that wrote the index file (toolVersion in the info JSON).
+#
+# Replace the values marked with "<...>" and the build commands with your project's.
+name: Linkage check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # Where the other artifacts' index file and its info JSON are published, e.g. assets of a release that a
+  # scheduled job updates with: java -jar bytesearch.jar index --classpath <jars> --platform <platform jars>
+  #   --metadata metadata.json --previous deps.bsindex --out deps.bsindex --info-out deps.json
+  INDEX_URL: <https://example.com/deps.bsindex>
+  INFO_URL: <https://example.com/deps.json>
+  BYTESEARCH_RELEASES: <https://github.com/OWNER/ByteSearch/releases/download>
+
+jobs:
+  linkage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@v4
+        with:
+          path: pr
+
+      - name: Check out the base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build the pull request
+        working-directory: pr
+        run: ./gradlew assemble
+
+      - name: Build the base branch
+        working-directory: base
+        run: ./gradlew assemble
+
+      - name: Download the index file and the ByteSearch version that wrote it
+        run: |
+          curl -fsSL -o deps.json "$INFO_URL"
+          curl -fsSL -o deps.bsindex "$INDEX_URL"
+          echo "$(jq -r .sha256 deps.json)  deps.bsindex" | sha256sum --check
+          version=$(jq -r .toolVersion deps.json)
+          curl -fsSL -o bytesearch.jar "$BYTESEARCH_RELEASES/v$version/bytesearch-$version-all.jar"
+
+      - name: Check linkage
+        id: check
+        run: |
+          set +e
+          java -jar bytesearch.jar check-linkage-errors \
+            --index deps.bsindex \
+            --new pr/build/libs/<artifact>.jar \
+            --old base/build/libs/<artifact>.jar \
+            --format markdown --output report.md \
+            --format json --output report.json
+          status=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          # 0: no errors, 1: errors found, 2: the check itself couldn't run (e.g. unreadable index file)
+          if [ "$status" -eq 2 ]; then
+            echo "::error::ByteSearch couldn't run; see the log above"
+          fi
+          exit "$status"
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linkage-report
+          path: |
+            report.md
+            report.json
+          if-no-files-found: ignore

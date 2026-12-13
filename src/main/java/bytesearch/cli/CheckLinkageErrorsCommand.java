@@ -43,8 +43,13 @@ final class CheckLinkageErrorsCommand implements Callable<Integer> {
             description = "The same artifact before the change. Default: the target artifact on the classpath.")
     private List<String> oldJars = new ArrayList<>();
 
-    @Option(names = {"--classpath", "-cp"}, arity = "1..*", required = true, paramLabel = "<jar|dir>",
-            description = "The other artifacts. A directory is scanned non-recursively, dir/** recursively.")
+    @Option(names = "--index", paramLabel = "<file>",
+            description = "Index file with the other artifacts and platform classes (see the index command).")
+    private Path index;
+
+    @Option(names = {"--classpath", "-cp"}, arity = "1..*", paramLabel = "<jar|dir>",
+            description = "The other artifacts. A directory is scanned non-recursively, dir/** recursively. "
+                    + "With --index, these jars replace index artifacts with the same name.")
     private List<String> classpath = new ArrayList<>();
 
     @Option(names = "--metadata", paramLabel = "<file>", description = "Metadata file for the --classpath jars.")
@@ -104,6 +109,7 @@ final class CheckLinkageErrorsCommand implements Callable<Integer> {
                 .newJars(newJars)
                 .oldJars(oldJars)
                 .classpath(classpath)
+                .index(index)
                 .platform(platform)
                 .metadata(metadata)
                 .configs(configs)
