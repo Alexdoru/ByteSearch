@@ -16,6 +16,7 @@ public final class FindingDeduplicator {
     public static final Comparator<Finding> ORDER = Comparator
             .comparing(Finding::severity)
             .thenComparing(Finding::preexisting)
+            .thenComparing(Finding::ignored)
             .thenComparing(Finding::consumerArtifact, Comparator.nullsFirst(Comparator.naturalOrder()))
             .thenComparing(Finding::consumerClass, Comparator.nullsFirst(Comparator.naturalOrder()))
             .thenComparing(Finding::consumerMethod, Comparator.nullsFirst(Comparator.naturalOrder()))
@@ -40,7 +41,7 @@ public final class FindingDeduplicator {
             }
         }
         final List<Finding> result = new ArrayList<>();
-        first.forEach((key, finding) -> result.add(finding.withLines(List.copyOf(lines.get(key)))));
+        first.forEach((key, finding) -> result.add(finding.toBuilder().lines(List.copyOf(lines.get(key))).build()));
         result.sort(ORDER);
         return result;
     }

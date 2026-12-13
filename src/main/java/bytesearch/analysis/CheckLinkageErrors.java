@@ -1,6 +1,9 @@
 package bytesearch.analysis;
 
 import bytesearch.ToolInfo;
+import bytesearch.config.Config;
+import bytesearch.config.ConfigLoader;
+import bytesearch.config.FindingPolicy;
 import bytesearch.core.load.ArtifactLoader;
 import bytesearch.core.load.Diagnostics;
 import bytesearch.core.load.JarInputs;
@@ -8,10 +11,12 @@ import bytesearch.core.load.JdkClassSource;
 import bytesearch.core.load.UsageException;
 import bytesearch.core.model.Artifact;
 import bytesearch.core.model.ClassInfo;
+import bytesearch.core.resolve.ReferenceEvaluator;
 import bytesearch.core.world.ClassIndex;
 import bytesearch.core.world.World;
 import bytesearch.metadata.MetadataFile;
 import bytesearch.metadata.MetadataLoader;
+import bytesearch.mixin.MixinRegistry;
 import bytesearch.report.Finding;
 import bytesearch.report.FindingDeduplicator;
 import bytesearch.report.Report;
@@ -27,8 +32,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
-/** Runs {@code check-linkage-errors}: loads the inputs, builds the OLD and NEW worlds and runs the analyses. */
+/**
+ * Runs {@code check-linkage-errors}: loads the inputs, builds the OLD and NEW worlds (or the one world of --all)
+ * and runs the analyses.
+ */
 public final class CheckLinkageErrors {
 
     private static final int DUPLICATE_PACKAGE_STATS_LIMIT = 20;
@@ -43,17 +52,13 @@ public final class CheckLinkageErrors {
     public Report run(LinkageOptions options) {
         final long start = System.nanoTime();
         final Map<String, Long> timings = new LinkedHashMap<>();
-        if (options.newJars().isEmpty()) {
-            throw new UsageException("--new is required");
-        }
-        if (options.classpath().isEmpty()) {
-            throw new UsageException("--classpath is required");
-        }
+        validate(options);
         final Diagnostics diagnostics = new Diagnostics();
         final ArtifactLoader loader = new ArtifactLoader(diagnostics);
         final MetadataFile metadata = options.metadata() == null
                 ? MetadataFile.EMPTY
                 : MetadataLoader.read(options.metadata());
+        final Config config = ConfigLoader.load(options.configs());
 
         long phase = System.nanoTime();
         final List<Artifact> classpathTops = loader.loadAll(JarInputs.expand(options.classpath()));
@@ -64,26 +69,29 @@ public final class CheckLinkageErrors {
         timings.put("load", millisSince(phase));
 
         final List<Artifact> classpathAll = TargetDetector.flatten(classpathTops);
+        final List<Artifact> platformAll = TargetDetector.flatten(platformTops);
         MetadataLoader.apply(metadata, classpathAll, diagnostics);
 
         phase = System.nanoTime();
-        final List<Artifact> removed = TargetDetector.detect(newTops, classpathTops, options.targets());
-        final List<Artifact> oldAll = oldTops.isEmpty() ? removed : TargetDetector.flatten(oldTops);
-        if (oldAll.isEmpty()) {
+        final List<Artifact> removed = options.all()
+                ? List.of()
+                : TargetDetector.detect(newTops, classpathTops, options.targets());
+        final List<Artifact> oldAll = options.all() || !oldTops.isEmpty() ? TargetDetector.flatten(oldTops) : removed;
+        if (!options.all() && oldAll.isEmpty()) {
             throw new UsageException("No --old given and no target artifact found on the classpath");
         }
         final List<Artifact> newAll = TargetDetector.flatten(newTops);
-        final String targetName = removed.isEmpty() ? newTops.get(0).getName() : removed.get(0).getName();
         final Set<Artifact> removedSet = new HashSet<>(removed);
         final List<Artifact> consumers = classpathAll.stream().filter(a -> !removedSet.contains(a)).toList();
-
-        final ClassIndex index = new ClassIndex(TargetDetector.flatten(platformTops), consumers);
+        final ClassIndex index = new ClassIndex(platformAll, consumers);
         final JdkClassSource jdk = new JdkClassSource(rtJar);
         final Set<String> targetNames = new HashSet<>();
         oldAll.forEach(a -> a.classes().forEach(c -> targetNames.add(c.getName())));
         newAll.forEach(a -> a.classes().forEach(c -> targetNames.add(c.getName())));
-        final World oldWorld = new World("OLD", oldAll, index, jdk, targetNames);
-        final World newWorld = new World("NEW", newAll, index, jdk, targetNames);
+        final World oldWorld = options.all() ? null : new World("OLD", oldAll, index, jdk, targetNames,
+                name -> targetNames.contains(name) || index.isClasspathPackage(name));
+        final World newWorld = new World(options.all() ? "CLASSPATH" : "NEW", newAll, index, jdk, targetNames,
+                name -> targetNames.contains(name) || index.isClasspathPackage(name));
         timings.put("index", millisSince(phase));
 
         if (options.verbose()) {
@@ -91,18 +99,37 @@ public final class CheckLinkageErrors {
         }
 
         phase = System.nanoTime();
-        final AnalysisContext context = new AnalysisContext(oldWorld, newWorld, consumers,
-                normalizePackages(options.ignorePackages()), targetName, options.showPreexisting(),
-                options.skipUntouched());
+        final List<String> ignorePackages = Stream.concat(options.ignorePackages().stream(),
+                config.ignorePackages().stream()).map(p -> p.replace('.', '/')).toList();
+        final String targetName = options.all() ? null
+                : removed.isEmpty() ? newTops.get(0).getName() : removed.get(0).getName();
+        final List<Artifact> registryArtifacts = new ArrayList<>(classpathAll);
+        registryArtifacts.addAll(newAll);
+        registryArtifacts.addAll(oldAll);
+        final AnalysisContext context = new AnalysisContext(options.all(), oldWorld, newWorld,
+                oldWorld == null ? null : new ReferenceEvaluator(oldWorld), new ReferenceEvaluator(newWorld),
+                consumers, oldAll, newAll, ignorePackages, targetName, options.showPreexisting(),
+                options.showUnknown(), options.skipUntouched(), options.outgoing(), options.mixins(),
+                new MixinRegistry(registryArtifacts));
+        final List<Analysis> analyses = options.all()
+                ? List.of(new WholeClasspathReferenceAnalysis(), new HierarchyAnalysis(), new MixinAnalysis())
+                : List.of(new ReferenceDiffAnalysis(), new HierarchyAnalysis(), new OutgoingAnalysis(),
+                new MixinAnalysis());
         final List<Finding> rawFindings = new ArrayList<>();
         int preexisting = 0;
-        for (final Analysis analysis : List.<Analysis>of(new ReferenceDiffAnalysis())) {
+        int unknown = 0;
+        for (final Analysis analysis : analyses) {
             final AnalysisResult result = analysis.run(context);
             rawFindings.addAll(result.findings());
             preexisting += result.preexisting();
+            unknown += result.unknown();
         }
-        final List<Finding> findings = FindingDeduplicator.deduplicate(rawFindings).stream()
-                .map(f -> f.withSourceUrl(SourceLinks.link(f, consumers)))
+        final List<Artifact> linkArtifacts = new ArrayList<>(consumers);
+        linkArtifacts.addAll(newAll);
+        final List<Finding> findings = new FindingPolicy(config).apply(FindingDeduplicator.deduplicate(rawFindings))
+                .stream()
+                .map(f -> f.toBuilder().sourceUrl(SourceLinks.link(f, linkArtifacts)).build())
+                .sorted(FindingDeduplicator.ORDER)
                 .toList();
         timings.put("analysis", millisSince(phase));
         timings.put("total", millisSince(start));
@@ -113,12 +140,32 @@ public final class CheckLinkageErrors {
         for (final String warning : diagnostics.warnings()) {
             log.println("warning: " + warning);
         }
+        return report(options, metadata, timings, findings, preexisting, unknown, diagnostics, newAll, oldAll,
+                consumers, platformAll, rtJar);
+    }
 
+    private static void validate(LinkageOptions options) {
+        if (options.classpath().isEmpty()) {
+            throw new UsageException("--classpath is required");
+        }
+        if (options.all()) {
+            if (!options.newJars().isEmpty() || !options.oldJars().isEmpty() || !options.targets().isEmpty()) {
+                throw new UsageException("--all can't be combined with --new, --old or --target");
+            }
+        } else if (options.newJars().isEmpty()) {
+            throw new UsageException("--new is required (or --all to check the whole classpath)");
+        }
+    }
+
+    private static Report report(LinkageOptions options, MetadataFile metadata, Map<String, Long> timings,
+                                 List<Finding> findings, int preexisting, int unknown, Diagnostics diagnostics,
+                                 List<Artifact> newAll, List<Artifact> oldAll, List<Artifact> consumers,
+                                 List<Artifact> platformAll, Artifact rtJar) {
         final List<Report.Input> inputs = new ArrayList<>();
         addInputs(inputs, "TARGET_NEW", newAll);
         addInputs(inputs, "TARGET_OLD", oldAll);
         addInputs(inputs, "CLASSPATH", consumers);
-        addInputs(inputs, "PLATFORM", TargetDetector.flatten(platformTops));
+        addInputs(inputs, "PLATFORM", platformAll);
         if (rtJar != null) {
             addInputs(inputs, "JDK8_RT", List.of(rtJar));
         }
@@ -127,10 +174,10 @@ public final class CheckLinkageErrors {
                 .toList();
         final Report.Counts counts = new Report.Counts(
                 count(findings, Severity.ERROR), count(findings, Severity.WARNING), count(findings, Severity.INFO),
-                preexisting);
-        return new Report("bytesearch", ToolInfo.version(), "check-linkage-errors", metadata.label(),
-                metadata.version(), !platformTops.isEmpty(), inputs, missing, timings, counts, findings,
-                diagnostics.warnings());
+                preexisting, unknown, (int) findings.stream().filter(Finding::ignored).count());
+        return new Report("bytesearch", ToolInfo.version(), "check-linkage-errors", options.all() ? "all" : "diff",
+                metadata.label(), metadata.version(), !platformAll.isEmpty(), inputs, missing, timings, counts,
+                findings, diagnostics.warnings());
     }
 
     private static void addInputs(List<Report.Input> inputs, String role, List<Artifact> artifacts) {
@@ -141,11 +188,7 @@ public final class CheckLinkageErrors {
     }
 
     private static int count(List<Finding> findings, Severity severity) {
-        return (int) findings.stream().filter(f -> f.severity() == severity && !f.preexisting()).count();
-    }
-
-    private static List<String> normalizePackages(List<String> packages) {
-        return packages.stream().map(p -> p.replace('.', '/')).toList();
+        return (int) findings.stream().filter(f -> f.severity() == severity && f.counts()).count();
     }
 
     /** Statistics to help choose --ignore-package values: packages defined by more than one artifact. */

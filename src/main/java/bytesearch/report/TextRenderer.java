@@ -1,8 +1,6 @@
 package bytesearch.report;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 
 /** Terminal output, grouped by consumer artifact. */
@@ -14,14 +12,20 @@ public final class TextRenderer implements Renderer {
     public String render(Report report) {
         final StringBuilder out = new StringBuilder();
         final Report.Counts counts = report.counts();
-        final boolean failing = counts.errors() > 0;
-        out.append("ByteSearch ").append(report.command()).append(": ")
-                .append(failing ? "FAILED" : "OK").append(" - ")
-                .append(plural(counts.errors(), "error")).append(", ")
-                .append(plural(counts.warnings(), "warning")).append(", ")
-                .append(counts.preexisting()).append(" pre-existing").append(NL);
+        out.append("ByteSearch ").append(report.command()).append(report.mode().equals("all") ? " --all" : "")
+                .append(": ").append(counts.errors() > 0 ? "FAILED" : "OK").append(" - ")
+                .append(ReportSections.summary(counts));
+        if (report.mode().equals("all")) {
+            out.append(", ").append(counts.unknown()).append(" unknown");
+        } else {
+            out.append(", ").append(counts.preexisting()).append(" pre-existing");
+        }
+        if (counts.ignored() > 0) {
+            out.append(", ").append(counts.ignored()).append(" ignored");
+        }
+        out.append(NL);
         if (report.label() != null || report.classpathVersion() != null) {
-            out.append("Classpath: ").append(nullToEmpty(report.label()));
+            out.append("Classpath: ").append(report.label() == null ? "" : report.label());
             if (report.classpathVersion() != null) {
                 out.append(" (").append(report.classpathVersion()).append(")");
             }
@@ -37,27 +41,26 @@ public final class TextRenderer implements Renderer {
                             .collect(Collectors.joining(", ")))
                     .append(NL);
         }
-        final Map<String, List<Finding>> byArtifact = new LinkedHashMap<>();
-        for (final Finding finding : report.findings()) {
-            byArtifact.computeIfAbsent(artifactHeading(finding), k -> new java.util.ArrayList<>()).add(finding);
-        }
-        byArtifact.forEach((heading, findings) -> {
-            out.append(NL).append("== ").append(heading).append(" ==").append(NL);
-            for (final Finding finding : findings) {
-                renderFinding(out, finding);
-            }
-        });
+        ReportSections.byArtifact(report.findings()).forEach((heading, findings) -> section(out, heading, findings));
+        section(out, "Pre-existing", ReportSections.preexisting(report.findings()));
+        section(out, "Ignored", ReportSections.ignored(report.findings()));
         return out.toString();
+    }
+
+    private static void section(StringBuilder out, String heading, List<Finding> findings) {
+        if (findings.isEmpty()) {
+            return;
+        }
+        out.append(NL).append("== ").append(heading).append(" ==").append(NL);
+        findings.forEach(finding -> renderFinding(out, finding));
     }
 
     private static void renderFinding(StringBuilder out, Finding f) {
         out.append("  ").append(f.preexisting() ? "PRE-EXISTING" : f.severity().name()).append(' ')
-                .append(f.code()).append("  ").append(f.consumerClass());
-        if (f.consumerMethod() != null) {
-            out.append('.').append(f.consumerMethod());
-        }
-        if (!f.lines().isEmpty()) {
-            out.append(" line ").append(f.lines().stream().map(String::valueOf).collect(Collectors.joining(", ")));
+                .append(f.code()).append("  ").append(ReportSections.location(f));
+        final String lines = ReportSections.lines(f);
+        if (!lines.isEmpty()) {
+            out.append(' ').append(lines);
         }
         if (f.sourceFile() != null) {
             out.append(" (").append(f.sourceFile()).append(')');
@@ -75,20 +78,12 @@ public final class TextRenderer implements Renderer {
         if (f.hint() != null) {
             out.append("      hint: ").append(f.hint()).append(NL);
         }
+        if (f.ignored()) {
+            out.append("      ignored: ").append(f.ignoreReason() == null ? "(no reason given)" : f.ignoreReason())
+                    .append(NL);
+        }
         if (f.sourceUrl() != null) {
             out.append("      ").append(f.sourceUrl()).append(NL);
         }
-    }
-
-    private static String artifactHeading(Finding f) {
-        return f.consumerVersion() == null ? f.consumerArtifact() : f.consumerArtifact() + " " + f.consumerVersion();
-    }
-
-    private static String plural(int count, String word) {
-        return count + " " + word + (count == 1 ? "" : "s");
-    }
-
-    private static String nullToEmpty(String value) {
-        return value == null ? "" : value;
     }
 }

@@ -13,7 +13,7 @@ Static bytecode analysis tool for the JVM. **SPEC.md is the full specification a
 ## Build and test
 - `./gradlew build`: compile (Java 21 toolchain, bytecode for Java 17), run all tests, build the fat jar `build/libs/bytesearch-<version>-all.jar`.
 - `./gradlew test --tests 'bytesearch.analysis.InvokeDynamicTest'`: a single test class.
-- `BYTESEARCH_UPDATE_GOLDEN=1 ./gradlew test --tests '*CliTest*'`: regenerate `src/test/resources/golden/check-linkage-errors.json` (review the diff).
+- `BYTESEARCH_UPDATE_GOLDEN=1 ./gradlew test --tests '*CliTest*'`: regenerate the golden files in `src/test/resources/golden/` (review the diff).
 - Compiler warnings are errors (`-Xlint:all -Werror`).
 
 ## Layout (package `bytesearch`)
@@ -21,7 +21,11 @@ Static bytecode analysis tool for the JVM. **SPEC.md is the full specification a
 - `core/model`: artifacts, classes, members, compact references (`RefTable`).
 - `core/world`: `ClassIndex` (shared platform + classpath), `World` (ordered lookup), `Trace`.
 - `core/resolve`: JVM resolution (`Resolver`), link checks (`LinkChecker`), `ReferenceEvaluator`.
-- `metadata`: metadata file. `analysis`: analyses and the `check-linkage-errors` runner. `report`: findings and renderers. `cli`: picocli commands.
+- `core/resolve` also has `HierarchyChecker` (final classes/methods, unimplemented abstract methods, overrides).
+- `core/pattern`: the `owner#member(desc)` pattern syntax shared by the config file and (later) search.
+- `mixin`: Mixin metadata from stored annotations (`MixinExtractor`), selectors, `MixinChecker`; the recognised annotations are listed in `MixinAnnotations`.
+- `config`: config files and `FindingPolicy` (ignore rules, severity overrides).
+- `metadata`: metadata file. `analysis`: one `Analysis` per check (references diff, whole classpath, hierarchy, outgoing, mixins) and the `check-linkage-errors` runner. `report`: findings and the text/markdown/JSON renderers. `cli`: picocli commands.
 
 ## Tests
-Fixtures are compiled inside the tests with `javax.tools` (`support/Fixture`, `support/Scenario`); cases javac can't produce are generated with ASM (`support/Asm`). When asserting that something is *not* reported, use `Findings.assertClean`, which also requires zero pre-existing problems: a false positive in both OLD and NEW would otherwise be hidden as pre-existing.
+Fixtures are compiled inside the tests with `javax.tools` (`support/Fixture`, `support/Scenario`); cases javac can't produce are generated with ASM (`support/Asm`). Mixin fixtures use stub annotations from `support/MixinStubs`. When asserting that something is *not* reported, use `Findings.assertClean`, which also requires zero pre-existing problems: a false positive in both OLD and NEW would otherwise be hidden as pre-existing.

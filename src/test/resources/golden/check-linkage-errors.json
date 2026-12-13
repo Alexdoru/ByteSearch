@@ -2,6 +2,7 @@
   "tool": "bytesearch",
   "toolVersion": "<version>",
   "command": "check-linkage-errors",
+  "mode": "diff",
   "platformProvided": false,
   "inputs": [
     {
@@ -35,13 +36,16 @@
     "errors": 2,
     "warnings": 0,
     "infos": 0,
-    "preexisting": 0
+    "preexisting": 0,
+    "unknown": 0,
+    "ignored": 0
   },
   "findings": [
     {
       "severity": "ERROR",
       "code": "MISSING_METHOD",
       "preexisting": false,
+      "ignored": false,
       "consumerArtifact": "consumer",
       "consumerClass": "c/User",
       "consumerMethod": "use()Ljava/lang/Runnable;",
@@ -59,6 +63,7 @@
       "severity": "ERROR",
       "code": "MISSING_METHOD",
       "preexisting": false,
+      "ignored": false,
       "consumerArtifact": "consumer",
       "consumerClass": "c/User",
       "consumerMethod": "use()Ljava/lang/Runnable;",

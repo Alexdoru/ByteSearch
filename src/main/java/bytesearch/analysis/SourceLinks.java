@@ -24,8 +24,14 @@ final class SourceLinks {
         final String className = finding.consumerClass();
         final int slash = className.lastIndexOf('/');
         final String path = (slash < 0 ? "" : className.substring(0, slash + 1)) + (sourceFile == null ? "" : sourceFile);
-        final String line = finding.lines().isEmpty() ? "" : String.valueOf(finding.lines().get(0));
-        return template.replace("{path}", path).replace("{line}", line).replace("{class}", className);
+        String url = template;
+        if (finding.lines().isEmpty()) {
+            final int hash = url.lastIndexOf('#', url.indexOf("{line}"));
+            url = hash >= 0 && url.contains("{line}") ? url.substring(0, hash) : url.replace("{line}", "");
+        } else {
+            url = url.replace("{line}", String.valueOf(finding.lines().get(0)));
+        }
+        return url.replace("{path}", path).replace("{class}", className);
     }
 
     private static String templateOf(Finding finding, List<Artifact> consumers) {

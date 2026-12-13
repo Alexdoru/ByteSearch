@@ -172,7 +172,7 @@ The result is tri-state:
 - `FAILED(reason)`: definitively broken (all classes on the lookup path were known).
 - `UNKNOWN(missingClass)`: the lookup reached a class that isn't in the World (e.g. a platform class when no platform jars were given, or a library that isn't on the classpath).
 
-A class that isn't in the World is `FAILED` (MISSING_CLASS), not `UNKNOWN`, when its name is defined by the target artifact in OLD or NEW: the target is the authority on its own classes, so a class it removed is definitely missing.
+A class that isn't in the World is `FAILED` (MISSING_CLASS), not `UNKNOWN`, when its name is defined by the target artifact in OLD or NEW, or when its package contains classes of a classpath artifact: the artifact that owns a package is the authority on its classes, so a class it lacks is definitely missing. (Without the package rule, `--all` and the outgoing check could never report a missing class.) Any other missing class is `UNKNOWN`.
 
 Access checks approximate the runtime package by the package name (class loaders aren't modelled).
 
@@ -209,6 +209,8 @@ bytesearch check-linkage-errors
   --format text|markdown|json   (repeatable with --output <file> per format)
   --output <file>
   --show-preexisting            also list breakage that already existed with --old
+  --show-unknown                with --all, also list references that couldn't be decided (§A4.8)
+  --markdown-limit <chars>      size cap of markdown reports, default 60000 (§A4.9)
   --no-outgoing                 skip the outgoing check (§A4.4)
   --mixins                      also run the Mixin checks (§A4.5); off by default
   --reflection                  also run the reflection/string heuristics (§A4.6); off by default
@@ -243,11 +245,14 @@ For each consumer class `C` whose superclass chain or interfaces include a targe
 - Superclass became an interface, or an implemented interface became a class → **ERROR** (`IncompatibleClassChangeError`).
 - A method `C` overrides became `final` in the target → **ERROR** (`LinkageError`/`VerifyError`).
 - `C` is concrete and NEW introduces an abstract method (abstract class method, or interface method without a `default`) that `C` doesn't implement and didn't need to implement in OLD → **ERROR** (`AbstractMethodError` when called).
-- An inherited method `C` overrides changed its descriptor (so `C`'s method silently stops overriding) → **WARNING** ("override no longer overrides"). This isn't a crash but often a silent bug; it's cheap to detect.
+- An inherited method `C` overrides changed its descriptor (so `C`'s method silently stops overriding) → **WARNING** ("override no longer overrides"). This isn't a crash but often a silent bug; it's cheap to detect. Also reported when the overridden method was removed; not reported for methods whose name already has an ABSTRACT_NOT_IMPLEMENTED error (a changed interface method would otherwise give both).
+- Superclass became an interface, interface became a class, or superclass removed: reported by the reference check of §A4.2 (superclass/interfaces are TYPE references), so not repeated here.
+- Problems that already existed in OLD are counted as pre-existing (and listed with `--show-preexisting`), like references. The same applies to the Mixin checks of §A4.5.
 - Superclass removed → covered by class resolution (**ERROR**).
 
 ### A4.4 Outgoing check (target → classpath)
 Resolve every reference **from NEW target classes** in the NEW world. Report as **ERROR** each reference that fails to resolve **and** whose owner (or resolution path) is in another classpath artifact, unless the same reference (same owner/name/desc) also failed from OLD target classes in the OLD world.
+"Fails" includes failing link checks; the finding's code is OUTGOING_UNRESOLVED and its message starts with the underlying code (e.g. `MISSING_METHOD:`). A missing owner class counts as "in another classpath artifact" when that artifact owns the class's package (§A3.5). Platform and JDK classes aren't classpath artifacts, so references into them are never outgoing findings.
 
 This catches a PR that compiles against a newer development version of a dependency than the one on the classpath. Report the classpath version of the dependency artifact in the message.
 
@@ -256,7 +261,7 @@ These checks run **only when `--mixins` is given**. Without it, mixin classes ar
 
 See §A5 for extraction. For every **consumer mixin** whose target is a target-artifact class, compare OLD vs NEW and report newly broken items:
 - Target class missing → **ERROR**, or **WARNING** if the mixin is `@Pseudo`.
-- `@Shadow` field/method not found in the target class (apply the `prefix`, default `shadow$`, and `aliases`) → **ERROR**.
+- `@Shadow` field/method not found in the target class (apply the `prefix`, default `shadow$`, and `aliases`) → **ERROR**. The lookup also searches the target's superclasses (and superinterfaces for methods), so a member moved up the hierarchy isn't reported; the same applies to `@Accessor`/`@Invoker`. `@Overwrite` and injector selectors only consider methods declared in the target class.
 - `@Overwrite` target method missing → **ERROR**.
 - `@Accessor` / `@Invoker`: target field/method missing (name from annotation value, or derived from the method name: `getX`/`isX`/`setX` → `x`, `callX`/`invokeX` → `x`), or type incompatible → **ERROR**.
 - Injector annotations (`@Inject`, `@Redirect`, `@ModifyArg`, `@ModifyArgs`, `@ModifyVariable`, `@ModifyConstant`, MixinExtras `@WrapOperation`, `@WrapWithCondition`, `@ModifyExpressionValue`, `@ModifyReturnValue`, `@WrapMethod`, …):
@@ -266,6 +271,9 @@ See §A5 for extraction. For every **consumer mixin** whose target is a target-a
   - `HEAD`, `RETURN`, `TAIL` always match if the method matches.
   - `@Slice`, `@ModifyConstant` constants, `@Local` captures: **out of scope for v1**. Note them as limitations; don't report.
 - Selector syntax to support: `name`, `name(desc)ret`, `Lowner;name(desc)ret`, `owner.name`, `<init>`, `<clinit>`, wildcards `*` and `name*`, and the regex form `/regex/`. Unparseable selectors → INFO finding, never a crash.
+  - As in Mixin, `name*` (also `name+`, `name{n}`) is a quantifier meaning "every overload of `name`", not a prefix wildcard. `name:desc` selects a field; `name=/…/ desc=/…/ owner=/…/` regex parts are supported too.
+- Codes: `@Overwrite` target missing is MIXIN_OVERWRITE_MISSING; an unparseable selector is MIXIN_SELECTOR_INVALID (INFO, always reported, never failing). `expectedRuntimeError` names the Mixin exception (`InvalidMixinException`, `InvalidInjectionException`, `InvalidAccessorException`); it's empty for soft problems (`require = 0`, `@Pseudo`).
+- `@At` targets that point to members of the target artifact and are fully qualified (owner, name and descriptor) are resolved like references; a newly failing one is reported with the usual codes (MISSING_METHOD, …) and the `@At` in its message.
 
 With `--mixins`, mixins that the **target artifact itself** contains, applying to other artifacts, are also checked as part of the outgoing check (§A4.4): their target classes and members must exist on the classpath.
 
@@ -286,6 +294,7 @@ Reports print a one-line notice when no platform classes were provided.
 
 ### A4.8 Whole-classpath mode (`--all`)
 `check-linkage-errors --all` resolves every reference in the classpath against the classpath itself (no old/new diff) and reports every `FAILED` reference and failing link check as an ERROR. `UNKNOWN` results are counted, and listed as INFO findings with `--show-unknown`. Hierarchy, outgoing and Mixin checks apply in their non-diff form (e.g. a mixin selector that matches nothing).
+In this mode, the outgoing check is part of the reference check (every reference is checked anyway), OVERRIDE_LOST has no non-diff form, and a mixin whose target class can't be decided counts as unknown.
 
 It lists everything that's *already* broken in a classpath. That's useful on its own (a "health report" for a set of artifacts), and it explains "pre-existing" counts in PR reports.
 
@@ -294,6 +303,7 @@ A **Finding**:
 ```
 severity      ERROR | WARNING | INFO
 code          e.g. MISSING_CLASS, MISSING_METHOD, MISSING_FIELD, STATIC_MISMATCH,
+              MIXIN_OVERWRITE_MISSING, MIXIN_SELECTOR_INVALID (§A4.5),
               ITF_MISMATCH, ILLEGAL_ACCESS, FINAL_FIELD_WRITE, ABSTRACT_INSTANTIATION (`new` on an
               abstract class or interface), CLASS_INTERFACE_MISMATCH (superclass is an interface, or
               implemented interface is a class), FINAL_CLASS_EXTENDED,
@@ -318,6 +328,7 @@ Deduplicate: identical `(code, consumerClass, consumerMethod, targetMember)` col
 **Renderers:**
 - `text`: for terminals, grouped by consumer artifact.
 - `markdown`: for PR comments and CI job summaries. Starts with a one-line verdict and counts by severity, then the classpath `label`/`version` (from the metadata) and a section per consumer artifact (a collapsible `<details>` once there are more than ~5 findings), most severe first. Hard cap the size (configurable, default 60 000 chars to fit a GitHub comment) with "N more findings in the JSON report". Include a hidden marker `<!-- bytesearch-report -->` so CI can update a comment in place.
+  The cap is set with `--markdown-limit <chars>`. The output is ASCII-only (GitHub emoji shortcodes such as `:x:`), so it survives any console or file encoding. Pre-existing findings (with `--show-preexisting`) and ignored findings go into collapsed sections at the end.
   When the consumer artifact has a `sourceUrlTemplate`, link each location with it. Skip the link when the source file isn't `.java` (the template assumes a Java source layout) unless the template doesn't use `{path}`.
 - `json`: the full finding list plus run metadata (tool version, inputs with sha256, classpath label/version, timings, counts, pre-existing count), with each artifact's `attributes`.
 
@@ -335,7 +346,11 @@ Optional, passed with `--config` (CI integrations decide where it lives, e.g. th
   ]
 }
 ```
-- Ignored findings still appear (collapsed) in reports as "ignored", with their reason.
+- Ignored findings still appear (collapsed) in reports as "ignored", with their reason. They're counted separately and never affect the exit code.
+- In an `ignore` entry, `code`, `consumerArtifact` and `target` are optional (absent = any). `target` uses the pattern syntax of §A7; a pattern without `#member` matches the class and all its members.
+- `severity` overrides apply to every finding with that code, except pre-existing ones.
+- `ignorePackages` adds to `--ignore-package`.
+- `reflectionApis` is read and validated now; it's used from M6 on.
 - `reflectionApis` adds to the built-in JDK list (§A4.6). `classArg` is the index of the `Class` argument; `nameArgs` lists the indexes of member-name arguments, where a `String[]` argument means "any of these names". `desc` may be added to pick one overload.
 - Several `--config` files may be given and are merged in order (an ecosystem-wide config, then a repository's own).
 

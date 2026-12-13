@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * An ordered set of artifacts used for resolution (SPEC §A3.4): target -> platform -> JDK -> classpath, except
@@ -21,6 +22,7 @@ public final class World {
     private final ClassIndex index;
     private final JdkClassSource jdk;
     private final Set<String> targetNames;
+    private final Predicate<String> definitelyMissing;
 
     /**
      * @param target      this world's version of the target artifacts, nested ones included
@@ -28,11 +30,21 @@ public final class World {
      *                    these names is definitely missing rather than unknown
      */
     public World(String label, List<Artifact> target, ClassIndex index, JdkClassSource jdk, Set<String> targetNames) {
+        this(label, target, index, jdk, targetNames, targetNames::contains);
+    }
+
+    /**
+     * @param targetNames       class names whose lookups make an evaluation differ between OLD and NEW (see {@link Trace})
+     * @param definitelyMissing which classes absent from the world are FAILED rather than UNKNOWN
+     */
+    public World(String label, List<Artifact> target, ClassIndex index, JdkClassSource jdk, Set<String> targetNames,
+                 Predicate<String> definitelyMissing) {
         this.label = label;
         this.target = List.copyOf(target);
         this.index = index;
         this.jdk = jdk;
         this.targetNames = Set.copyOf(targetNames);
+        this.definitelyMissing = definitelyMissing;
         for (final Artifact artifact : target) {
             for (final ClassInfo info : artifact.classes()) {
                 targetClasses.putIfAbsent(info.getName(), info);
@@ -62,8 +74,8 @@ public final class World {
         return info;
     }
 
-    public boolean isTargetName(String name) {
-        return targetNames.contains(name);
+    public boolean isDefinitelyMissing(String name) {
+        return definitelyMissing.test(name);
     }
 
     public Trace newTrace() {

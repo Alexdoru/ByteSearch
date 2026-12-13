@@ -107,8 +107,19 @@ public final class ClassParser {
         @Override
         public FieldVisitor visitField(int fieldAccess, String fieldName, String descriptor, String signature,
                                        Object value) {
-            fields.add(new FieldInfo(name, intern(fieldName), intern(descriptor), fieldAccess));
-            return null;
+            final List<AnnotationInfo> fieldAnnotations = new ArrayList<>();
+            return new FieldVisitor(Opcodes.ASM9) {
+                @Override
+                public AnnotationVisitor visitAnnotation(String annotationDesc, boolean visible) {
+                    return AnnotationCollector.forAnnotation(annotationDesc, visible, fieldAnnotations);
+                }
+
+                @Override
+                public void visitEnd() {
+                    fields.add(new FieldInfo(name, intern(fieldName), intern(descriptor), fieldAccess,
+                            fieldAnnotations.isEmpty() ? List.of() : List.copyOf(fieldAnnotations)));
+                }
+            };
         }
 
         @Override

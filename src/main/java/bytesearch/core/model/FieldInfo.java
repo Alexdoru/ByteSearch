@@ -1,4 +1,7 @@
 package bytesearch.core.model;
 
-public record FieldInfo(String owner, String name, String desc, int access) implements MemberInfo {
+import java.util.List;
+
+public record FieldInfo(String owner, String name, String desc, int access, List<AnnotationInfo> annotations)
+        implements MemberInfo {
 }

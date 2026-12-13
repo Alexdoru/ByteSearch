@@ -30,6 +30,11 @@ public final class Scenario {
     private final Map<String, byte[]> consumerClasses = new LinkedHashMap<>();
     private final Map<String, byte[]> oldClasses = new LinkedHashMap<>();
     private final Map<String, byte[]> newClasses = new LinkedHashMap<>();
+    private final Map<String, byte[]> consumerResources = new LinkedHashMap<>();
+    private final Map<String, byte[]> newResources = new LinkedHashMap<>();
+    private final List<String> dependency = new ArrayList<>();
+    private final List<String> newDependency = new ArrayList<>();
+    private boolean oldUsesNewDependency;
     private int release = 17;
     private int consumerRelease = -1;
     private boolean passPlatform = true;
@@ -100,6 +105,34 @@ public final class Scenario {
         return this;
     }
 
+    /** A library on the checked classpath that old and new target and the consumers compile against. */
+    public Scenario dependency(String... sources) {
+        dependency.addAll(List.of(sources));
+        return this;
+    }
+
+    /** A newer version of the dependency that the NEW target compiles against; not on the checked classpath. */
+    public Scenario newDependency(String... sources) {
+        newDependency.addAll(List.of(sources));
+        return this;
+    }
+
+    /** Compiles the OLD target against the newer dependency too. */
+    public Scenario oldUsesNewDependency() {
+        oldUsesNewDependency = true;
+        return this;
+    }
+
+    public Scenario consumerResource(String name, String content) {
+        consumerResources.put(name, content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return this;
+    }
+
+    public Scenario newResource(String name, String content) {
+        newResources.put(name, content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return this;
+    }
+
     public Scenario withoutPlatformOption() {
         passPlatform = false;
         return this;
@@ -122,25 +155,46 @@ public final class Scenario {
                     Fixture.compile(release, List.of(), platform));
             base.add(platformJar);
         }
-        final Map<String, byte[]> oldEntries = new LinkedHashMap<>(Fixture.compile(release, base, oldSources));
+        if (!stubs.isEmpty()) {
+            base.add(Fixture.writeJar(dir.resolve("stubs/stubs.jar"), Fixture.compile(release, base, stubs)));
+        }
+        Path dependencyJar = null;
+        if (!dependency.isEmpty()) {
+            dependencyJar = Fixture.writeJar(classpathDir.resolve("dependency.jar"),
+                    Fixture.compile(release, base, dependency));
+        }
+        Path newDependencyJar = dependencyJar;
+        if (!newDependency.isEmpty()) {
+            newDependencyJar = Fixture.writeJar(dir.resolve("newdep/dependency.jar"),
+                    Fixture.compile(release, base, newDependency));
+        }
+        final Map<String, byte[]> oldEntries = new LinkedHashMap<>(Fixture.compile(release,
+                with(base, oldUsesNewDependency ? newDependencyJar : dependencyJar), oldSources));
         oldEntries.putAll(oldClasses);
         oldJar = Fixture.writeJar(classpathDir.resolve("target.jar"), oldEntries);
-        final Map<String, byte[]> newEntries = new LinkedHashMap<>(Fixture.compile(release, base, newSources));
+        final Map<String, byte[]> newEntries = new LinkedHashMap<>(Fixture.compile(release,
+                with(base, newDependencyJar), newSources));
         newEntries.putAll(newClasses);
+        newEntries.putAll(newResources);
         newJar = Fixture.writeJar(dir.resolve("new/target-new.jar"), newEntries);
-        final List<Path> consumerClasspath = new ArrayList<>(base);
+        final List<Path> consumerClasspath = with(base, dependencyJar);
         consumerClasspath.add(oldJar);
-        if (!stubs.isEmpty()) {
-            consumerClasspath.add(Fixture.writeJar(dir.resolve("stubs/stubs.jar"),
-                    Fixture.compile(release, base, stubs)));
-        }
         final Map<String, byte[]> consumerEntries = new LinkedHashMap<>(Fixture.compile(
                 consumerRelease > 0 ? consumerRelease : release, consumerClasspath, consumerSources));
         consumerEntries.putAll(consumerClasses);
+        consumerEntries.putAll(consumerResources);
         if (!consumerEntries.isEmpty()) {
             Fixture.writeJar(classpathDir.resolve("consumer.jar"), consumerEntries);
         }
         return this;
+    }
+
+    private static List<Path> with(List<Path> base, Path extra) {
+        final List<Path> result = new ArrayList<>(base);
+        if (extra != null) {
+            result.add(extra);
+        }
+        return result;
     }
 
     public LinkageOptions.Builder baseOptions() {

@@ -20,6 +20,7 @@ public final class ClassIndex {
     private final Map<String, ClassInfo> platformClasses = new HashMap<>();
     private final Map<String, ClassInfo> classpathClasses = new HashMap<>();
     private final Map<String, List<ClassInfo>> definitions = new LinkedHashMap<>();
+    private final Map<String, Artifact> classpathPackages = new HashMap<>();
 
     /** @param platform and classpath: every artifact to index, nested ones included */
     public ClassIndex(List<Artifact> platform, List<Artifact> classpath) {
@@ -27,6 +28,11 @@ public final class ClassIndex {
         this.classpath = List.copyOf(classpath);
         index(platform, platformClasses);
         index(classpath, classpathClasses);
+        for (final Artifact artifact : classpath) {
+            for (final ClassInfo info : artifact.classes()) {
+                classpathPackages.putIfAbsent(packageOf(info.getName()), artifact);
+            }
+        }
     }
 
     private void index(List<Artifact> artifacts, Map<String, ClassInfo> target) {
@@ -36,6 +42,21 @@ public final class ClassIndex {
                 definitions.computeIfAbsent(info.getName(), k -> new ArrayList<>(1)).add(info);
             }
         }
+    }
+
+    /** Whether some classpath artifact defines a class in the package of the given class. */
+    public boolean isClasspathPackage(String className) {
+        return classpathPackages.containsKey(packageOf(className));
+    }
+
+    /** The first classpath artifact defining a class in the package of the given class, or null. */
+    public Artifact classpathArtifactForPackage(String className) {
+        return classpathPackages.get(packageOf(className));
+    }
+
+    private static String packageOf(String className) {
+        final int slash = className.lastIndexOf('/');
+        return slash < 0 ? "" : className.substring(0, slash);
     }
 
     public ClassInfo findPlatform(String name) {

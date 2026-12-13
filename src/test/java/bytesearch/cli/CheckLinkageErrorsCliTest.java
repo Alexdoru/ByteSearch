@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CheckLinkageErrorsCliTest {
 
     private static final Path GOLDEN = Path.of("src/test/resources/golden/check-linkage-errors.json");
+    private static final Path MARKDOWN_GOLDEN = Path.of("src/test/resources/golden/check-linkage-errors.md");
 
     @TempDir
     Path dir;
@@ -69,7 +70,7 @@ class CheckLinkageErrorsCliTest {
         assertEquals(1, result.exitCode(), result.err());
         assertTrue(result.out().startsWith("ByteSearch check-linkage-errors: FAILED - 2 errors"), result.out());
         assertTrue(result.out().contains("== consumer =="), result.out());
-        assertTrue(result.out().contains("MISSING_METHOD  c/User.use()Ljava/lang/Runnable; line 4, 7"), result.out());
+        assertTrue(result.out().contains("MISSING_METHOD  c/User.use()Ljava/lang/Runnable; lines 4, 7"), result.out());
         assertTrue(result.out().contains("no platform classes given"), result.out());
     }
 
@@ -129,16 +130,63 @@ class CheckLinkageErrorsCliTest {
     }
 
     @Test
+    void allModeAndItsUsageRules() {
+        final Scenario scenario = brokenScenario();
+        final Result result = cli("check-linkage-errors", "--all", "--classpath", scenario.classpathDir().toString(),
+                "--show-unknown", "--mixins", "--format", "markdown");
+        assertEquals(0, result.exitCode(), result.err());
+        assertTrue(result.out().contains("no linkage problems found"), result.out());
+        assertEquals(2, cli("check-linkage-errors", "--all", "--classpath", scenario.classpathDir().toString(),
+                "--new", scenario.newJar().toString()).exitCode());
+    }
+
+    @Test
     void jsonReportMatchesGoldenFile() throws Exception {
         final Scenario scenario = brokenScenario();
         final Result result = cli(baseArgs(scenario, "--format", "json").toArray(String[]::new));
         assertEquals(1, result.exitCode(), result.err());
-        final String actual = normalize(result.out());
+        assertGolden(GOLDEN, normalize(result.out()));
+    }
+
+    @Test
+    void markdownReportMatchesGoldenFile() throws Exception {
+        final Scenario scenario = new Scenario(dir)
+                .old("package t; public class Api { public static void gone() { } public static void other() { } }",
+                        "package t; public class Base { public void hook(int x) { } }")
+                .newer("package t; public class Api { }", "package t; public class Base { public void hook(long x) { } }")
+                .consumer("""
+                        package c;
+                        public class User {
+                            void use() {
+                                t.Api.gone();
+                                t.Api.other();
+                            }
+                        }
+                        """,
+                        "package c; public class Sub extends t.Base { public void hook(int x) { } }");
+        final Path metadata = dir.resolve("metadata.json");
+        Files.writeString(metadata, """
+                { "label": "Example classpath", "version": "2026.12",
+                  "artifacts": [ { "file": "consumer.jar", "name": "Consumer", "version": "1.0",
+                                   "sourceUrlTemplate": "https://example.com/src/{path}#L{line}" } ],
+                  "missing": [ { "name": "Private", "reason": "private repository" } ] }
+                """);
+        final Path config = dir.resolve("bytesearch.json");
+        Files.writeString(config, """
+                { "ignore": [ { "target": "t/Api#other", "reason": "fix pending" } ] }
+                """);
+        final Result result = cli(baseArgs(scenario, "--metadata", metadata.toString(), "--config", config.toString(),
+                "--format", "markdown").toArray(String[]::new));
+        assertEquals(1, result.exitCode(), result.err());
+        assertGolden(MARKDOWN_GOLDEN, result.out().replace("\r\n", "\n"));
+    }
+
+    private static void assertGolden(Path golden, String actual) throws Exception {
         if (System.getenv("BYTESEARCH_UPDATE_GOLDEN") != null) {
-            Files.createDirectories(GOLDEN.getParent());
-            Files.writeString(GOLDEN, actual, StandardCharsets.UTF_8);
+            Files.createDirectories(golden.getParent());
+            Files.writeString(golden, actual, StandardCharsets.UTF_8);
         }
-        assertEquals(Files.readString(GOLDEN, StandardCharsets.UTF_8).replace("\r\n", "\n"), actual);
+        assertEquals(Files.readString(golden, StandardCharsets.UTF_8).replace("\r\n", "\n"), actual);
     }
 
     /** Replaces the values that change between runs: tool version, hashes and timings. */

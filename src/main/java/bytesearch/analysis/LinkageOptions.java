@@ -6,21 +6,24 @@ import java.util.List;
 /**
  * Inputs of {@code check-linkage-errors}.
  *
+ * @param all             check the whole classpath instead of a change (SPEC §A4.8)
  * @param oldJars         empty to use the target artifact found on the classpath
  * @param targets         artifact names; empty to auto-detect
  * @param ignorePackages  internal or dotted package prefixes not checked as consumers
+ * @param outgoing        run the outgoing check (SPEC §A4.4)
  * @param skipUntouched   see {@link AnalysisContext#skipUntouched()}
  */
-public record LinkageOptions(List<String> newJars, List<String> oldJars, List<String> classpath,
-                             List<String> platform, Path metadata, List<String> targets, Path jdk8Rt,
-                             List<String> ignorePackages, boolean showPreexisting, boolean verbose,
-                             boolean skipUntouched) {
+public record LinkageOptions(boolean all, List<String> newJars, List<String> oldJars, List<String> classpath,
+                             List<String> platform, Path metadata, List<Path> configs, List<String> targets,
+                             Path jdk8Rt, List<String> ignorePackages, boolean showPreexisting, boolean showUnknown,
+                             boolean outgoing, boolean mixins, boolean verbose, boolean skipUntouched) {
 
     public LinkageOptions {
         newJars = List.copyOf(newJars);
         oldJars = List.copyOf(oldJars);
         classpath = List.copyOf(classpath);
         platform = List.copyOf(platform);
+        configs = List.copyOf(configs);
         targets = List.copyOf(targets);
         ignorePackages = List.copyOf(ignorePackages);
     }
@@ -31,17 +34,27 @@ public record LinkageOptions(List<String> newJars, List<String> oldJars, List<St
 
     public static final class Builder {
 
+        private boolean all;
         private List<String> newJars = List.of();
         private List<String> oldJars = List.of();
         private List<String> classpath = List.of();
         private List<String> platform = List.of();
         private Path metadata;
+        private List<Path> configs = List.of();
         private List<String> targets = List.of();
         private Path jdk8Rt;
         private List<String> ignorePackages = List.of();
         private boolean showPreexisting;
+        private boolean showUnknown;
+        private boolean outgoing = true;
+        private boolean mixins;
         private boolean verbose;
         private boolean skipUntouched = true;
+
+        public Builder all(boolean value) {
+            all = value;
+            return this;
+        }
 
         public Builder newJars(List<String> value) {
             newJars = value;
@@ -68,6 +81,11 @@ public record LinkageOptions(List<String> newJars, List<String> oldJars, List<St
             return this;
         }
 
+        public Builder configs(List<Path> value) {
+            configs = value;
+            return this;
+        }
+
         public Builder targets(List<String> value) {
             targets = value;
             return this;
@@ -88,6 +106,21 @@ public record LinkageOptions(List<String> newJars, List<String> oldJars, List<St
             return this;
         }
 
+        public Builder showUnknown(boolean value) {
+            showUnknown = value;
+            return this;
+        }
+
+        public Builder outgoing(boolean value) {
+            outgoing = value;
+            return this;
+        }
+
+        public Builder mixins(boolean value) {
+            mixins = value;
+            return this;
+        }
+
         public Builder verbose(boolean value) {
             verbose = value;
             return this;
@@ -99,8 +132,8 @@ public record LinkageOptions(List<String> newJars, List<String> oldJars, List<St
         }
 
         public LinkageOptions build() {
-            return new LinkageOptions(newJars, oldJars, classpath, platform, metadata, targets, jdk8Rt,
-                    ignorePackages, showPreexisting, verbose, skipUntouched);
+            return new LinkageOptions(all, newJars, oldJars, classpath, platform, metadata, configs, targets, jdk8Rt,
+                    ignorePackages, showPreexisting, showUnknown, outgoing, mixins, verbose, skipUntouched);
         }
     }
 }

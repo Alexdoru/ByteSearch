@@ -74,7 +74,7 @@ public final class Resolver {
     }
 
     private Resolution missing(String name) {
-        return world.isTargetName(name) ? new Failed(FailureKind.MISSING_CLASS, name) : new Unknown(name);
+        return world.isDefinitelyMissing(name) ? new Failed(FailureKind.MISSING_CLASS, name) : new Unknown(name);
     }
 
     private Resolution resolveClassUncached(String name, Trace trace) {

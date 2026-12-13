@@ -2,6 +2,7 @@ package bytesearch.core.load;
 
 import bytesearch.core.model.Artifact;
 import bytesearch.core.model.ClassInfo;
+import bytesearch.core.model.MixinConfig;
 import bytesearch.core.model.StringPool;
 
 import java.io.ByteArrayInputStream;
@@ -54,6 +55,11 @@ public final class ArtifactLoader {
                 if (entryName.endsWith(".class")) {
                     if (isIndexedClassEntry(entryName)) {
                         parseClass(zip.readAllBytes(), artifact, pool, origin + "!/" + entryName);
+                    }
+                } else if (entryName.endsWith(".json") && MixinConfigReader.isCandidate(entryName)) {
+                    final MixinConfig config = MixinConfigReader.read(entryName, zip.readAllBytes());
+                    if (config != null) {
+                        artifact.addMixinConfig(config);
                     }
                 } else if (entryName.endsWith(".jar")) {
                     final String innerName = entryName.substring(entryName.lastIndexOf('/') + 1);

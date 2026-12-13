@@ -4,6 +4,7 @@ import bytesearch.analysis.CheckLinkageErrors;
 import bytesearch.analysis.LinkageOptions;
 import bytesearch.report.FailOn;
 import bytesearch.report.JsonRenderer;
+import bytesearch.report.MarkdownRenderer;
 import bytesearch.report.Renderer;
 import bytesearch.report.Report;
 import bytesearch.report.TextRenderer;
@@ -30,8 +31,12 @@ final class CheckLinkageErrorsCommand implements Callable<Integer> {
     @Spec
     private CommandSpec spec;
 
-    @Option(names = "--new", arity = "1..*", required = true, paramLabel = "<jar|dir>",
-            description = "The changed artifact as built by the change.")
+    @Option(names = "--all",
+            description = "Check the whole classpath instead of a change; excludes --new, --old and --target.")
+    private boolean all;
+
+    @Option(names = "--new", arity = "1..*", paramLabel = "<jar|dir>",
+            description = "The changed artifact as built by the change. Required unless --all is given.")
     private List<String> newJars = new ArrayList<>();
 
     @Option(names = "--old", arity = "1..*", paramLabel = "<jar|dir>",
@@ -44,6 +49,10 @@ final class CheckLinkageErrorsCommand implements Callable<Integer> {
 
     @Option(names = "--metadata", paramLabel = "<file>", description = "Metadata file for the --classpath jars.")
     private Path metadata;
+
+    @Option(names = "--config", arity = "1..*", paramLabel = "<file>",
+            description = "Config files (bytesearch.json), merged in order.")
+    private List<Path> configs = new ArrayList<>();
 
     @Option(names = "--target", paramLabel = "<name>",
             description = "Artifact name of the changed artifact on the classpath. Auto-detected if omitted.")
@@ -67,6 +76,19 @@ final class CheckLinkageErrorsCommand implements Callable<Integer> {
     @Option(names = "--show-preexisting", description = "Also list breakage that already existed before the change.")
     private boolean showPreexisting;
 
+    @Option(names = "--show-unknown", description = "With --all, also list references that couldn't be decided.")
+    private boolean showUnknown;
+
+    @Option(names = "--no-outgoing", description = "Skip the check of references from the changed artifact into others.")
+    private boolean noOutgoing;
+
+    @Option(names = "--mixins", description = "Also run the Mixin checks.")
+    private boolean mixins;
+
+    @Option(names = "--markdown-limit", paramLabel = "<chars>", defaultValue = "60000",
+            description = "Maximum size of markdown reports. Default: ${DEFAULT-VALUE}.")
+    private int markdownLimit;
+
     @Option(names = "--fail-on", paramLabel = "error|warning|never", defaultValue = "error",
             description = "Lowest severity that makes the exit code 1. Default: ${DEFAULT-VALUE}.")
     private FailOn failOn;
@@ -78,21 +100,26 @@ final class CheckLinkageErrorsCommand implements Callable<Integer> {
     public Integer call() {
         final PrintStream log = new PrintStream(System.err, true, StandardCharsets.UTF_8);
         final LinkageOptions options = LinkageOptions.builder()
+                .all(all)
                 .newJars(newJars)
                 .oldJars(oldJars)
                 .classpath(classpath)
                 .platform(platform)
                 .metadata(metadata)
+                .configs(configs)
                 .targets(targets)
                 .jdk8Rt(jdk8Rt)
                 .ignorePackages(ignorePackages)
                 .showPreexisting(showPreexisting)
+                .showUnknown(showUnknown)
+                .outgoing(!noOutgoing)
+                .mixins(mixins)
                 .verbose(verbose)
                 .build();
         final Report report = new CheckLinkageErrors(log).run(options);
         final List<OutputSpec> specs = outputs.isEmpty() ? List.of(new OutputSpec()) : outputs;
         for (final OutputSpec output : specs) {
-            final String rendered = output.format.renderer().render(report);
+            final String rendered = output.format.renderer(markdownLimit).render(report);
             if (output.file == null) {
                 spec.commandLine().getOut().print(rendered);
                 spec.commandLine().getOut().flush();
@@ -116,23 +143,22 @@ final class CheckLinkageErrorsCommand implements Callable<Integer> {
     }
 
     enum Format {
-        TEXT(new TextRenderer()),
-        JSON(new JsonRenderer());
+        TEXT,
+        JSON,
+        MARKDOWN;
 
-        private final Renderer renderer;
-
-        Format(Renderer renderer) {
-            this.renderer = renderer;
-        }
-
-        Renderer renderer() {
-            return renderer;
+        Renderer renderer(int markdownLimit) {
+            return switch (this) {
+                case TEXT -> new TextRenderer();
+                case JSON -> new JsonRenderer();
+                case MARKDOWN -> new MarkdownRenderer(markdownLimit);
+            };
         }
     }
 
     static final class OutputSpec {
 
-        @Option(names = "--format", required = true, paramLabel = "text|json",
+        @Option(names = "--format", required = true, paramLabel = "text|json|markdown",
                 description = "Output format; repeat --format/--output pairs for several reports.")
         private Format format = Format.TEXT;
 

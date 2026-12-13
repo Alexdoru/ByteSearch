@@ -104,6 +104,17 @@ public final class ClassInfo {
         return result;
     }
 
+    /** The references of one method of this class, in instruction order. */
+    public List<Reference> references(MethodInfo method) {
+        final int[] refs = method.refs();
+        final int count = RefTable.count(refs);
+        final List<Reference> result = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            result.add(RefTable.decode(refs, i, artifact.getPool(), this, method));
+        }
+        return result;
+    }
+
     private Reference classLevelRef(String target, RefRole role) {
         return new Reference(ReferenceKind.TYPE, target, null, null, 0, false, Via.DIRECT, role, false, 0, this, null);
     }
