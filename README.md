@@ -1,6 +1,6 @@
 # ByteSearch
 
-ByteSearch is a static bytecode analysis tool for the JVM. It loads a set of jars into one in-memory index and runs
+ByteSearch is a static bytecode analysis CLI tool for the JVM. It loads a set of jars into one in-memory index and runs
 analyses on it. See [SPEC.md](SPEC.md) for the full specification.
 
 Status: milestone M3. `check-linkage-errors` reports what a change to one artifact breaks in the others:
@@ -13,15 +13,20 @@ It can also check a whole classpath (`--all`). Reports come as text, markdown or
 findings or change their severity. A classpath can be indexed once into an index file, so CI runs read one file
 instead of hundreds of jars. `search` and the reflection heuristics come in later milestones.
 
-## Build
+## Commands
 
-```
-./gradlew build
-```
+| Command | Description |
+|---|---|
+| [`check-linkage-errors`](#check-linkage-errors) | Reports references from other artifacts that a change to one artifact newly breaks, or with `--all`, everything already broken on a classpath. |
+| [`index`](#index) | Indexes a classpath and platform classes into one `.bsindex` file for `check-linkage-errors --index`. |
+| [`index-info`](#index-info) | Prints an index file's header and artifacts, with versions and sizes. |
 
-produces `build/libs/bytesearch-<version>-all.jar` (needs Java 17+ to run).
+Commands are run as `java -jar bytesearch-<version>-all.jar <command> [options]`. Every command also takes
+`-h`/`--help` and `-V`/`--version`.
 
-## check-linkage-errors
+## Command reference
+
+### check-linkage-errors
 
 ```
 java -jar bytesearch-<version>-all.jar check-linkage-errors \
@@ -34,28 +39,32 @@ java -jar bytesearch-<version>-all.jar check-linkage-errors \
   [--format text|markdown|json [--output <file>]]...
 ```
 
-- `--classpath` (`-cp`): files or directories; a directory is scanned non-recursively, `dir/**` recursively. Jars
-  nested in jars are checked too.
-- `--index`: an index file (see below) instead of, or together with, `--classpath`. Jars given with `--classpath`
-  replace the index artifacts with the same name.
-- `--new`: the changed artifact. The classpath artifact it replaces is found by shared class names (or name it with
-  `--target <name>`) and removed from the classpath.
-- `--old`: the artifact before the change. Defaults to the version found on the classpath.
-- `--platform`: classes the runtime provides that aren't on the classpath. Without them, references that reach such
-  classes can only be reported as warnings.
-- `--mixins`: also check Mixins (SpongePowered Mixin, MixinExtras) that target the changed artifact, and the changed
-  artifact's own mixins into others.
-- `--no-outgoing`: skip the check of references from the changed artifact into other artifacts.
-- `--show-preexisting`: also list problems that already existed with the old version (counted either way).
-- `--config <file>...`: config files (`bytesearch.json`), merged in order; see below.
-- `--format`/`--output` pairs may be repeated, e.g. `--format markdown --output report.md --format json --output
-  report.json`. `--markdown-limit <chars>` caps markdown size (default 60000, fits a GitHub comment).
-- `--fail-on error|warning|never` (default `error`); `--ignore-package <prefix>`; `--jdk8-rt <rt.jar>`;
-  `--verbose` prints timings and packages defined by several artifacts.
+| Option | Argument | Default | Description |
+|---|---|---|---|
+| `--new` | `<jar\|dir>...` | | The changed artifact as built by the change. The classpath artifact it replaces is found by shared class names (or named with `--target`) and removed from the classpath. Required unless `--all` is given. |
+| `--old` | `<jar\|dir>...` | target artifact on the classpath | The same artifact before the change. |
+| `--all` | | | Check the whole classpath instead of a change (see [Whole classpath](#whole-classpath)). Excludes `--new`, `--old` and `--target`. |
+| `--classpath`, `-cp` | `<jar\|dir>...` | | The other artifacts. A directory is scanned non-recursively, `dir/**` recursively. Jars nested in jars are checked too. With `--index`, these jars replace the index artifacts with the same name. |
+| `--index` | `<file>` | | An index file (see [`index`](#index)) instead of, or together with, `--classpath`. |
+| `--platform` | `<jar\|dir>...` | | Classes the runtime provides that aren't on the classpath. Without them, references that reach such classes can only be reported as warnings. |
+| `--target` | `<name>` | auto-detected | Artifact name of the changed artifact on the classpath. Repeatable. |
+| `--metadata` | `<file>` | | Metadata file for the `--classpath` jars. |
+| `--config` | `<file>...` | | Config files (`bytesearch.json`), merged in order (see [Config file](#config-file)). |
+| `--jdk8-rt` | `<rt.jar>` | | A Java 8 `rt.jar`, consulted after the running JVM's classes. |
+| `--ignore-package` | `<prefix>` | | Package prefix whose classes are not checked as consumers (e.g. shaded libraries). Repeatable. |
+| `--mixins` | | off | Also check Mixins (SpongePowered Mixin, MixinExtras) that target the changed artifact, and the changed artifact's own mixins into others. |
+| `--no-outgoing` | | | Skip the check of references from the changed artifact into other artifacts. |
+| `--show-preexisting` | | off | Also list problems that already existed with the old version (counted either way). |
+| `--show-unknown` | | off | With `--all`, also list references that couldn't be decided. |
+| `--format` | `text\|markdown\|json` | `text` | Output format. `--format`/`--output` pairs may be repeated to write several reports, e.g. `--format markdown --output report.md --format json --output report.json`. |
+| `--output` | `<file>` | standard output | File for the preceding `--format`. |
+| `--markdown-limit` | `<chars>` | `60000` | Maximum size of markdown reports (the default fits a GitHub comment). |
+| `--fail-on` | `error\|warning\|never` | `error` | Lowest severity that makes the exit code 1. |
+| `--verbose` | | off | Print timings and packages defined by several artifacts. |
 
 Exit codes: `0` no failing findings, `1` failing findings, `2` usage or internal error.
 
-### Whole classpath
+#### Whole classpath
 
 ```
 java -jar bytesearch-<version>-all.jar check-linkage-errors --all --classpath "path/to/jars/**" [--mixins] [--show-unknown]
@@ -64,7 +73,7 @@ java -jar bytesearch-<version>-all.jar check-linkage-errors --all --classpath "p
 lists everything that's already broken in a set of jars. References that can't be decided (for example into classes
 that aren't on the classpath) are counted as unknown, and listed with `--show-unknown`.
 
-### Config file
+#### Config file
 
 ```json
 {
@@ -78,7 +87,7 @@ that aren't on the classpath) are counted as unknown, and listed with `--show-un
 
 Ignored findings still appear in reports, marked as ignored with their reason, but never fail the run.
 
-### Self-consistency check
+#### Self-consistency check
 
 Running with the same jar as `--old` and `--new` over a real classpath must report zero errors:
 
@@ -87,7 +96,7 @@ java -jar bytesearch-<version>-all.jar check-linkage-errors -cp path/to/jars \
   --new path/to/jars/some-artifact.jar --old path/to/jars/some-artifact.jar --mixins
 ```
 
-## Index files
+### index
 
 Parsing a few hundred jars in every CI run is slow, so a classpath (and its platform classes) can be indexed once into
 a single `.bsindex` file:
@@ -95,9 +104,18 @@ a single `.bsindex` file:
 ```
 java -jar bytesearch-<version>-all.jar index --classpath "path/to/jars/**" [--platform path/to/platform/jars] \
   [--metadata metadata.json] --out deps.bsindex [--info-out deps.json]
-java -jar bytesearch-<version>-all.jar index-info deps.bsindex [--json]
 java -jar bytesearch-<version>-all.jar check-linkage-errors --index deps.bsindex --new build/libs/my-artifact.jar
 ```
+
+| Option | Argument | Default | Description |
+|---|---|---|---|
+| `--classpath`, `-cp` | `<jar\|dir>...` | | Required. The jars to index. A directory is scanned non-recursively, `dir/**` recursively. |
+| `--platform` | `<jar\|dir>...` | | Classes the runtime provides that aren't part of the classpath. |
+| `--metadata` | `<file>` | | Metadata file for the `--classpath` jars. |
+| `--config` | `<file>...` | | Config files whose `reflectionApis` are extracted into the index. |
+| `--out` | `<file>` | | Required. The index file to write. |
+| `--info-out` | `<file>` | | Also write the index file's info JSON. |
+| `--verbose` | | off | Print timings. |
 
 - The index is always built from scratch from the given jars.
 - The index holds everything the checks need from the classpath, including Mixin data, so `--mixins` works with any
@@ -114,6 +132,21 @@ java -jar bytesearch-<version>-all.jar check-linkage-errors --index deps.bsindex
 
 Measured on 248 jars from a Gradle cache (1.3 GB, 328,802 classes): the index is 135.5 MB and takes 6 s to build, and
 loading it takes 0.9 s instead of 3.6 s for parsing the jars.
+
+### index-info
+
+```
+java -jar bytesearch-<version>-all.jar index-info deps.bsindex [--json]
+```
+
+| Option | Argument | Default | Description |
+|---|---|---|---|
+| `<index file>` | | | Required. The index file to describe. |
+| `--json` | | off | Print the info JSON (as written by `index --info-out`) instead. |
+
+Without `--json`, it prints the index format version, the ByteSearch version that wrote the file and when, the
+classpath label and version, the missing artifacts, and one line per artifact with its role (classpath or platform),
+class count, size and origin.
 
 ## CI
 
