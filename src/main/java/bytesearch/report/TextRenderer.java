@@ -52,7 +52,10 @@ public final class TextRenderer implements Renderer {
             return;
         }
         out.append(NL).append("== ").append(heading).append(" ==").append(NL);
-        FindingGroups.group(findings).forEach(group -> renderGroup(out, group));
+        for (final FindingGroups.Group group : FindingGroups.group(findings)) {
+            out.append(NL);
+            renderGroup(out, group);
+        }
     }
 
     private static void renderGroup(StringBuilder out, FindingGroups.Group group) {

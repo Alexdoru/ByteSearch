@@ -134,7 +134,7 @@ public final class MarkdownRenderer implements Renderer {
         }
         int written = 0;
         for (final FindingGroups.Group group : groups) {
-            final String block = group(group);
+            final String block = (written == 0 ? "" : "\n") + group(group);
             if (out.length() + block.length() + FOOTER_RESERVE > limit) {
                 break;
             }

@@ -11,6 +11,7 @@
 - **ERROR** `MISSING_METHOD` `t/Api.gone ()V` in target  
   [`c/User.use()V`](https://example.com/src/c/User.java#L4) line 4 - `java.lang.NoSuchMethodError`  
   Method t/Api.gone ()V not found
+
 - **WARNING** `OVERRIDE_LOST` `t/Base.hook (I)V` in target  
   [`c/Sub.hook(I)V`](https://example.com/src/c/Sub.java)  
   c/Sub.hook (I)V no longer overrides t/Base.hook (I)V

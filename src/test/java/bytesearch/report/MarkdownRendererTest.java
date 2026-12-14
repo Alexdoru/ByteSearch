@@ -61,6 +61,7 @@ class MarkdownRendererTest {
         findings.add(finding("small", 0, Severity.WARNING));
         final String markdown = new MarkdownRenderer().render(report(findings));
         assertTrue(markdown.contains("#### big (6 errors)\n\n<details><summary>6 problems</summary>"), markdown);
+        assertTrue(markdown.contains("not found\n\n- **ERROR**"), "blank line between entries");
         assertTrue(markdown.contains("#### small (1 warning)\n\n- "), markdown);
         assertTrue(markdown.indexOf("#### big") < markdown.indexOf("#### small"), "errors first");
     }
