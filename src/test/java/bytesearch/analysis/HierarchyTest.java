@@ -113,7 +113,6 @@ class HierarchyTest {
                 .findings(), FindingCode.OVERRIDE_LOST);
         assertEquals(Severity.WARNING, finding.severity());
         assertEquals("hook(I)V", finding.consumerMethod());
-        assertEquals("descriptor changed from (I)V to (J)V", finding.hint());
     }
 
     @Test

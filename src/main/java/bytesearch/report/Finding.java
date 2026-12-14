@@ -14,7 +14,7 @@ import java.util.List;
 public record Finding(Severity severity, FindingCode code, boolean preexisting, boolean ignored, String ignoreReason,
                       String consumerArtifact, String consumerVersion, String consumerClass, String consumerMethod,
                       List<Integer> lines, String sourceFile, String sourceUrl, String targetArtifact,
-                      String targetMember, String expectedRuntimeError, String message, String hint, String via) {
+                      String targetMember, String expectedRuntimeError, String message, String via) {
 
     public Finding {
         lines = List.copyOf(lines);
@@ -35,7 +35,7 @@ public record Finding(Severity severity, FindingCode code, boolean preexisting, 
                 .consumerArtifact(consumerArtifact).consumerVersion(consumerVersion).consumerClass(consumerClass)
                 .consumerMethod(consumerMethod).lines(lines).sourceFile(sourceFile).sourceUrl(sourceUrl)
                 .targetArtifact(targetArtifact).targetMember(targetMember)
-                .expectedRuntimeError(expectedRuntimeError).message(message).hint(hint).via(via);
+                .expectedRuntimeError(expectedRuntimeError).message(message).via(via);
     }
 
     public static final class Builder {
@@ -56,7 +56,6 @@ public record Finding(Severity severity, FindingCode code, boolean preexisting, 
         private String targetMember;
         private String expectedRuntimeError;
         private String message;
-        private String hint;
         private String via;
 
         public Builder severity(Severity value) {
@@ -135,11 +134,6 @@ public record Finding(Severity severity, FindingCode code, boolean preexisting, 
             return this;
         }
 
-        public Builder hint(String value) {
-            hint = value;
-            return this;
-        }
-
         public Builder via(String value) {
             via = value;
             return this;
@@ -148,7 +142,7 @@ public record Finding(Severity severity, FindingCode code, boolean preexisting, 
         public Finding build() {
             return new Finding(severity, code, preexisting, ignored, ignoreReason, consumerArtifact, consumerVersion,
                     consumerClass, consumerMethod, lines, sourceFile, sourceUrl, targetArtifact, targetMember,
-                    expectedRuntimeError, message, hint, via);
+                    expectedRuntimeError, message, via);
         }
     }
 }

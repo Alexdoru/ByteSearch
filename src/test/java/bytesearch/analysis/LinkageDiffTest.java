@@ -58,7 +58,7 @@ class LinkageDiffTest {
                 .newer("package t; public class Api { public static int valueOf() { return 1; } }")
                 .consumer(USER_CALLS_VALUE)
                 .findings(), FindingCode.MISSING_METHOD);
-        assertEquals("renamed to valueOf?", finding.hint());
+        assertEquals("t/Api.value ()I", finding.targetMember());
     }
 
     @Test
@@ -68,7 +68,7 @@ class LinkageDiffTest {
                 .newer("package t; public class Api { public static int value(int x) { return x; } }")
                 .consumer(USER_CALLS_VALUE)
                 .findings(), FindingCode.MISSING_METHOD);
-        assertEquals("descriptor changed from ()I to (I)I", finding.hint());
+        assertEquals("t/Api.value ()I", finding.targetMember());
     }
 
     @Test
@@ -89,7 +89,7 @@ class LinkageDiffTest {
                 .newer("package t; public class Api { public static long count; }")
                 .consumer("package c; public class User { void use() { t.Api.count = 1; } }")
                 .findings(), FindingCode.MISSING_FIELD);
-        assertEquals("type changed from I to J", finding.hint());
+        assertEquals("t/Api.count I", finding.targetMember());
     }
 
     @Test

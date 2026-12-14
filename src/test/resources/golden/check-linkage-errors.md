@@ -13,8 +13,7 @@
   Method t/Api.gone ()V not found
 - **WARNING** `OVERRIDE_LOST` `t/Base.hook (I)V` in target  
   [`c/Sub.hook(I)V`](https://example.com/src/c/Sub.java)  
-  c/Sub.hook (I)V no longer overrides t/Base.hook (I)V  
-  _Hint: descriptor changed from (I)V to (J)V_
+  c/Sub.hook (I)V no longer overrides t/Base.hook (I)V
 
 <details><summary>Ignored by configuration (1)</summary>
 

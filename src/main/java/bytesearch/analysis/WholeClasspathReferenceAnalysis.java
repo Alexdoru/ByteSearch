@@ -14,15 +14,14 @@ public final class WholeClasspathReferenceAnalysis implements Analysis {
 
     @Override
     public AnalysisResult run(AnalysisContext context) {
-        final HintFinder hints = new HintFinder(context.newWorld());
         final LongAdder unknown = new LongAdder();
         final List<Finding> findings = ReferenceUnits.classes(context.consumers(), context).parallelStream()
-                .flatMap(info -> checkClass(info, context, hints, unknown).stream())
+                .flatMap(info -> checkClass(info, context, unknown).stream())
                 .toList();
         return new AnalysisResult(findings, 0, unknown.intValue());
     }
 
-    private static List<Finding> checkClass(ClassInfo info, AnalysisContext context, HintFinder hints,
+    private static List<Finding> checkClass(ClassInfo info, AnalysisContext context,
                                             LongAdder unknown) {
         final List<Finding> findings = new ArrayList<>();
         ReferenceUnits.forEach(info, (ref, extras) -> {
@@ -33,15 +32,14 @@ public final class WholeClasspathReferenceAnalysis implements Analysis {
             if (outcome.state() == Outcome.State.UNKNOWN) {
                 unknown.increment();
                 if (context.showUnknown()) {
-                    findings.add(FindingFactory.reference(ref, outcome, Severity.INFO, false, null, null));
+                    findings.add(FindingFactory.reference(ref, outcome, Severity.INFO, false, null));
                 }
                 return;
             }
             final String targetArtifact = outcome.resolvedClass() != null
                     ? FindingFactory.artifactName(outcome.resolvedClass())
                     : FindingFactory.ownerArtifact(context.newWorld(), ref.owner());
-            findings.add(FindingFactory.reference(ref, outcome, Severity.ERROR, false, targetArtifact,
-                    hints.hint(ref, outcome)));
+            findings.add(FindingFactory.reference(ref, outcome, Severity.ERROR, false, targetArtifact));
         });
         return findings;
     }

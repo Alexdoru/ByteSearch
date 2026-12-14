@@ -321,10 +321,6 @@ preexisting   true only for findings listed by --show-preexisting
 targetArtifact, targetMember (owner.name desc)
 expectedRuntimeError  e.g. "java.lang.NoSuchMethodError"
 message       human readable
-hint          optional "did you mean": a NEW member with the same name and a different
-              descriptor ("descriptor changed from (I)V to (J)V"), a member with the same
-              descriptor and similar name (renamed?), or the member now found in a superclass
-              with different static-ness/access
 ```
 Deduplicate: identical `(code, consumerClass, consumerMethod, targetMember)` collapse into one finding listing all line numbers.
 

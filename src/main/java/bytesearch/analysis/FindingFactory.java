@@ -29,7 +29,7 @@ final class FindingFactory {
     }
 
     static Finding reference(Reference ref, Outcome outcome, Severity severity, boolean preexisting,
-                             String targetArtifact, String hint) {
+                             String targetArtifact) {
         return at(ref.fromClass(), ref.fromMethod())
                 .severity(severity)
                 .code(outcome.code())
@@ -39,7 +39,6 @@ final class FindingFactory {
                 .targetMember(ref.targetDisplay())
                 .expectedRuntimeError(outcome.runtimeError())
                 .message(outcome.message())
-                .hint(hint)
                 .via(ref.via().name())
                 .build();
     }

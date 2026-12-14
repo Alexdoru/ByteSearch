@@ -35,15 +35,14 @@ public final class OutgoingAnalysis implements Analysis {
                     }
                 }));
         final Set<Artifact> classpath = new HashSet<>(context.consumers());
-        final HintFinder hints = new HintFinder(context.newWorld());
         final List<Finding> findings = ReferenceUnits.classes(context.newTarget(), context).parallelStream()
-                .flatMap(info -> checkClass(info, context, oldFailures, classpath, hints).stream())
+                .flatMap(info -> checkClass(info, context, oldFailures, classpath).stream())
                 .toList();
         return AnalysisResult.of(findings);
     }
 
     private static List<Finding> checkClass(ClassInfo info, AnalysisContext context, Set<String> oldFailures,
-                                            Set<Artifact> classpath, HintFinder hints) {
+                                            Set<Artifact> classpath) {
         final List<Finding> findings = new ArrayList<>();
         ReferenceUnits.forEach(info, (ref, extras) -> {
             final Outcome outcome = context.newEvaluator().evaluate(ref, extras, info, context.newWorld().newTrace());
@@ -54,7 +53,7 @@ public final class OutgoingAnalysis implements Analysis {
             if (dependency == null) {
                 return;
             }
-            findings.add(finding(ref, outcome, dependency, context, hints.hint(ref, outcome)));
+            findings.add(finding(ref, outcome, dependency, context));
         });
         return findings;
     }
@@ -97,8 +96,7 @@ public final class OutgoingAnalysis implements Analysis {
         return null;
     }
 
-    private static Finding finding(Reference ref, Outcome outcome, Artifact dependency, AnalysisContext context,
-                                   String hint) {
+    private static Finding finding(Reference ref, Outcome outcome, Artifact dependency, AnalysisContext context) {
         final String version = dependency.getVersion() == null ? "" : " " + dependency.getVersion();
         return FindingFactory.at(ref.fromClass(), ref.fromMethod())
                 .consumerArtifact(context.targetName())
@@ -110,7 +108,6 @@ public final class OutgoingAnalysis implements Analysis {
                 .expectedRuntimeError(outcome.runtimeError())
                 .message(outcome.code() + ": " + outcome.message() + " in " + dependency.getName() + version
                         + " as found on the classpath")
-                .hint(hint)
                 .via(ref.via().name())
                 .build();
     }

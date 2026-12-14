@@ -88,18 +88,6 @@ public final class HierarchyAnalysis implements Analysis {
         if (after != null) {
             return null;
         }
-        final ClassInfo newDeclaring = context.newWorld().find(before.declaring().getName());
-        final List<String> otherDescs = new ArrayList<>();
-        if (newDeclaring != null) {
-            for (final MethodInfo candidate : newDeclaring.getMethods()) {
-                if (candidate.name().equals(method.name())) {
-                    otherDescs.add(candidate.desc());
-                }
-            }
-        }
-        final String hint = otherDescs.isEmpty()
-                ? "the method was removed from " + before.declaring().getName()
-                : "descriptor changed from " + method.desc() + " to " + String.join(" or ", otherDescs);
         return FindingFactory.at(info, method)
                 .severity(Severity.WARNING)
                 .code(FindingCode.OVERRIDE_LOST)
@@ -107,7 +95,6 @@ public final class HierarchyAnalysis implements Analysis {
                 .targetMember(before.method().display())
                 .message(info.getName() + "." + method.name() + " " + method.desc() + " no longer overrides "
                         + before.method().display())
-                .hint(hint)
                 .build();
     }
 

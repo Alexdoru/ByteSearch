@@ -168,9 +168,6 @@ public final class MarkdownRenderer implements Renderer {
             out.append(" - `").append(f.expectedRuntimeError()).append('`');
         }
         out.append("  \n  ").append(escape(f.message()));
-        if (f.hint() != null) {
-            out.append("  \n  _Hint: ").append(escape(f.hint())).append('_');
-        }
         if (f.ignored()) {
             out.append("  \n  _Ignored: ").append(escape(f.ignoreReason() == null ? "no reason given" : f.ignoreReason()))
                     .append('_');

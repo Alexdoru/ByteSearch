@@ -18,15 +18,14 @@ public final class ReferenceDiffAnalysis implements Analysis {
 
     @Override
     public AnalysisResult run(AnalysisContext context) {
-        final HintFinder hints = new HintFinder(context.newWorld());
         final LongAdder preexisting = new LongAdder();
         final List<Finding> findings = ReferenceUnits.classes(context.consumers(), context).parallelStream()
-                .flatMap(consumer -> checkClass(consumer, context, hints, preexisting).stream())
+                .flatMap(consumer -> checkClass(consumer, context, preexisting).stream())
                 .toList();
         return new AnalysisResult(findings, preexisting.intValue(), 0);
     }
 
-    private static List<Finding> checkClass(ClassInfo consumer, AnalysisContext context, HintFinder hints,
+    private static List<Finding> checkClass(ClassInfo consumer, AnalysisContext context,
                                             LongAdder preexisting) {
         final List<Finding> findings = new ArrayList<>();
         ReferenceUnits.forEach(consumer, (ref, extras) -> {
@@ -36,7 +35,7 @@ public final class ReferenceDiffAnalysis implements Analysis {
                 preexisting.increment();
                 if (context.showPreexisting()) {
                     findings.add(FindingFactory.reference(ref, oldOutcome, Severity.INFO, true,
-                            context.targetName(), null));
+                            context.targetName()));
                 }
                 return;
             }
@@ -52,8 +51,7 @@ public final class ReferenceDiffAnalysis implements Analysis {
             final String targetArtifact = oldOutcome.resolvedClass() != null
                     ? FindingFactory.artifactName(oldOutcome.resolvedClass())
                     : context.targetName();
-            findings.add(FindingFactory.reference(ref, newOutcome, severity, false, targetArtifact,
-                    hints.hint(ref, newOutcome)));
+            findings.add(FindingFactory.reference(ref, newOutcome, severity, false, targetArtifact));
         });
         return findings;
     }

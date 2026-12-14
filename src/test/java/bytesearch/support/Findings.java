@@ -68,8 +68,7 @@ public final class Findings {
         }
         return findings.stream()
                 .map(f -> "  " + f.severity() + " " + f.code() + " " + f.consumerClass() + "." + f.consumerMethod()
-                        + " -> " + f.targetMember() + " [" + f.expectedRuntimeError() + "] " + f.message()
-                        + (f.hint() == null ? "" : " hint: " + f.hint()))
+                        + " -> " + f.targetMember() + " [" + f.expectedRuntimeError() + "] " + f.message())
                 .collect(Collectors.joining("\n"));
     }
 }

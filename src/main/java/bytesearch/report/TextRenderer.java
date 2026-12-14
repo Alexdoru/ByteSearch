@@ -75,9 +75,6 @@ public final class TextRenderer implements Renderer {
         }
         out.append(NL);
         out.append("      ").append(f.message()).append(NL);
-        if (f.hint() != null) {
-            out.append("      hint: ").append(f.hint()).append(NL);
-        }
         if (f.ignored()) {
             out.append("      ignored: ").append(f.ignoreReason() == null ? "(no reason given)" : f.ignoreReason())
                     .append(NL);

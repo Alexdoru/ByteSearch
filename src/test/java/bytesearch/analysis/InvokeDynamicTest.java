@@ -111,8 +111,6 @@ class InvokeDynamicTest {
                         """)
                 .findings(), FindingCode.MISSING_METHOD);
         assertEquals("t/Api.name (Ljava/lang/Object;)Ljava/lang/String;", finding.targetMember());
-        assertEquals("descriptor changed from (Ljava/lang/Object;)Ljava/lang/String; to "
-                + "(Ljava/lang/String;)Ljava/lang/String;", finding.hint());
     }
 
     @Test
@@ -210,7 +208,7 @@ class InvokeDynamicTest {
                 .consumerClass("c/Dyn", Asm.classWithRun("c/Dyn", Opcodes.V11, mv -> mv.visitInvokeDynamicInsn(
                         "impl", "()V", new Handle(Opcodes.H_INVOKESTATIC, "t/Boot", "bootstrap", BSM_DESC, false))))
                 .findings(), FindingCode.MISSING_METHOD);
-        assertTrue(finding.hint().startsWith("descriptor changed from"), finding.hint());
+        assertTrue(finding.targetMember().startsWith("t/Boot.bootstrap "), finding.targetMember());
     }
 
     @Test
