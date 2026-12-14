@@ -4,7 +4,7 @@ Static bytecode analysis tool for the JVM. **SPEC.md is the full specification a
 
 ## Working rules
 - SPEC.md is the source of truth. If it's unclear or seems wrong, ask or propose an edit to SPEC.md. Never silently do something different.
-- Part A code (everything under `src/`) must contain nothing specific to Minecraft, Forge or GTNH. Ecosystem specifics belong in Part B / `integrations/gtnh/`.
+- Part A code (everything under `src/`) must contain nothing specific to Minecraft, Forge or GTNH. Ecosystem specifics belong in Part B / `integrations/gtnh/`. The one exception is the opt-in Forge access transformer support (`--forge-at`, SPEC §A4.11), which lives in `forgeat`.
 - The tool must never access the network. Every input is a local path.
 - Work one milestone at a time (see "Milestones" in SPEC.md) and stop at the end of each for review.
 - A milestone is done only when `./gradlew build` passes, including all tests.

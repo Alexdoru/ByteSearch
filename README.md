@@ -109,7 +109,7 @@ java -jar bytesearch-<version>-all.jar check-linkage-errors --index deps.bsindex
   `artifacts`, `missing`) for workflows that publish and download index files. `index-info --json` prints the same.
 - An index file can only be read by a ByteSearch version with the same index format. Otherwise ByteSearch exits with
   code 2 and names the version that wrote the file, so CI should run the `toolVersion` from the info JSON.
-- `reflectionApis` facts for the reflection heuristics (M6) will be stored at index time: config files given later to
+- `reflectionApis` facts for the reflection heuristics (M7) will be stored at index time: config files given later to
   `check-linkage-errors` can only use facts the index has.
 
 Measured on 248 jars from a Gradle cache (1.3 GB, 328,802 classes): the index is 135.5 MB and takes 6 s to build, and
