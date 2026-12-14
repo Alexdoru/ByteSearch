@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.concurrent.Callable;
 
 @Command(name = "index", mixinStandardHelpOptions = true,
-        description = "Indexes a classpath and platform classes into one index file for check-linkage-errors --index.")
+        description = "Indexes a classpath and platform classes into one index file for check-linkage --index.")
 final class IndexCommand implements Callable<Integer> {
 
     @Spec

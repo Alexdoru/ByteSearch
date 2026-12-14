@@ -34,7 +34,7 @@ class MarkdownRendererTest {
     private static Report report(List<Finding> findings) {
         final int errors = FindingGroups.count(findings, f -> f.severity() == Severity.ERROR);
         final int warnings = FindingGroups.count(findings, f -> f.severity() == Severity.WARNING);
-        return new Report("bytesearch", "1.0", "check-linkage-errors", "diff", null, null, true, null, List.of(), List.of(),
+        return new Report("bytesearch", "1.0", "check-linkage", "diff", null, null, true, null, List.of(), List.of(),
                 Map.of(), new Report.Counts(errors, warnings, 0, 0, 0, 0), findings, List.of());
     }
 

@@ -1,6 +1,6 @@
 package bytesearch.support;
 
-import bytesearch.analysis.CheckLinkageErrors;
+import bytesearch.analysis.CheckLinkage;
 import bytesearch.analysis.LinkageOptions;
 import bytesearch.index.IndexBuilder;
 import bytesearch.report.Finding;
@@ -20,7 +20,7 @@ import java.util.function.Consumer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * A check-linkage-errors fixture: a target artifact in an old and a new version, consumers compiled against the
+ * A check-linkage fixture: a target artifact in an old and a new version, consumers compiled against the
  * old one, and optionally platform classes and compile-only stubs.
  */
 public final class Scenario {
@@ -224,7 +224,7 @@ public final class Scenario {
      */
     public Report run(LinkageOptions linkageOptions) {
         final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        final Report report = new CheckLinkageErrors(new PrintStream(buffer, true, StandardCharsets.UTF_8))
+        final Report report = new CheckLinkage(new PrintStream(buffer, true, StandardCharsets.UTF_8))
                 .run(linkageOptions);
         log = buffer.toString(StandardCharsets.UTF_8);
         if (linkageOptions.index() == null) {
@@ -238,7 +238,7 @@ public final class Scenario {
         final Path indexFile = dir.resolve("index/run" + ++indexRuns + ".bsindex");
         new IndexBuilder(quiet).run(new IndexBuilder.Options(linkageOptions.classpath(), linkageOptions.platform(),
                 linkageOptions.metadata(), linkageOptions.configs(), indexFile, null));
-        final Report actual = new CheckLinkageErrors(quiet).run(linkageOptions.toBuilder()
+        final Report actual = new CheckLinkage(quiet).run(linkageOptions.toBuilder()
                 .classpath(List.of()).platform(List.of()).metadata(null).index(indexFile).build());
         assertEquals(expected.findings(), actual.findings(), "findings via the index file");
         assertEquals(expected.counts(), actual.counts(), "counts via the index file");

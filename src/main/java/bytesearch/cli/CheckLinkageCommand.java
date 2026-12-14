@@ -1,6 +1,6 @@
 package bytesearch.cli;
 
-import bytesearch.analysis.CheckLinkageErrors;
+import bytesearch.analysis.CheckLinkage;
 import bytesearch.analysis.LinkageOptions;
 import bytesearch.report.FailOn;
 import bytesearch.report.JsonRenderer;
@@ -24,9 +24,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 
-@Command(name = "check-linkage-errors", mixinStandardHelpOptions = true,
+@Command(name = "check-linkage", mixinStandardHelpOptions = true,
         description = "Reports references from other artifacts that a change to one artifact newly breaks.")
-final class CheckLinkageErrorsCommand implements Callable<Integer> {
+final class CheckLinkageCommand implements Callable<Integer> {
 
     @Spec
     private CommandSpec spec;
@@ -122,7 +122,7 @@ final class CheckLinkageErrorsCommand implements Callable<Integer> {
                 .mixins(mixins)
                 .verbose(verbose)
                 .build();
-        final Report report = new CheckLinkageErrors(log).run(options);
+        final Report report = new CheckLinkage(log).run(options);
         final List<OutputSpec> specs = outputs.isEmpty() ? List.of(new OutputSpec()) : outputs;
         for (final OutputSpec output : specs) {
             final String rendered = output.format.renderer(markdownLimit).render(report);

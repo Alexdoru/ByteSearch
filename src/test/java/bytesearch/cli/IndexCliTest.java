@@ -57,15 +57,15 @@ class IndexCliTest {
         final Scenario scenario = brokenScenario();
         final Path info = dir.resolve("info/deps.json");
         final Path index = index(scenario, "--info-out", info.toString());
-        final Result viaJars = cli("check-linkage-errors", "--classpath", scenario.classpathDir().toString(),
+        final Result viaJars = cli("check-linkage", "--classpath", scenario.classpathDir().toString(),
                 "--new", scenario.newJar().toString());
-        final Result viaIndex = cli("check-linkage-errors", "--index", index.toString(),
+        final Result viaIndex = cli("check-linkage", "--index", index.toString(),
                 "--new", scenario.newJar().toString());
         assertEquals(1, viaIndex.exitCode(), viaIndex.err());
         assertEquals(viaJars.out(), viaIndex.out());
         assertTrue(viaIndex.out().contains("MISSING_METHOD"), viaIndex.out());
 
-        final JsonObject json = JsonParser.parseString(cli("check-linkage-errors", "--index", index.toString(),
+        final JsonObject json = JsonParser.parseString(cli("check-linkage", "--index", index.toString(),
                 "--new", scenario.newJar().toString(), "--format", "json").out()).getAsJsonObject();
         assertEquals("deps.bsindex", json.getAsJsonObject("index").get("file").getAsString());
         assertEquals(1, json.getAsJsonObject("index").get("formatVersion").getAsInt());
@@ -101,7 +101,7 @@ class IndexCliTest {
         assertTrue(text.out().contains("Missing: Private (private repository)"), text.out());
         assertTrue(text.out().contains("[consumer.jar]") && text.out().contains("[target.jar]"), text.out());
 
-        final Result report = cli("check-linkage-errors", "--index", index.toString(), "--new",
+        final Result report = cli("check-linkage", "--index", index.toString(), "--new",
                 scenario.newJar().toString(), "--format", "markdown");
         assertTrue(report.out().contains("Example") && report.out().contains("Private"), report.out());
     }
@@ -112,7 +112,7 @@ class IndexCliTest {
         final Path index = index(scenario);
         final Path fixed = Fixture.writeJar(dir.resolve("fixed/consumer.jar"), Fixture.compile(17,
                 List.of(scenario.oldJar()), List.of("package c; public class User { void use() { t.Api.kept(); } }")));
-        final Result result = cli("check-linkage-errors", "--index", index.toString(), "--classpath",
+        final Result result = cli("check-linkage", "--index", index.toString(), "--classpath",
                 fixed.toString(), "--new", scenario.newJar().toString(), "--format", "json");
         assertEquals(0, result.exitCode(), result.err());
         final JsonObject json = JsonParser.parseString(result.out()).getAsJsonObject();
@@ -127,7 +127,7 @@ class IndexCliTest {
         final Path index = index(scenario);
         final Path foreign = dir.resolve("foreign.bsindex");
         Files.writeString(foreign, "something else");
-        final Result notIndex = cli("check-linkage-errors", "--index", foreign.toString(), "--new",
+        final Result notIndex = cli("check-linkage", "--index", foreign.toString(), "--new",
                 scenario.newJar().toString());
         assertEquals(2, notIndex.exitCode());
         assertTrue(notIndex.err().contains("not a ByteSearch index file"), notIndex.err());
@@ -141,7 +141,7 @@ class IndexCliTest {
         assertTrue(otherFormat.err().contains("format version 99")
                 && otherFormat.err().contains("needs bytesearch " + ToolInfo.version()), otherFormat.err());
 
-        assertEquals(2, cli("check-linkage-errors", "--new", scenario.newJar().toString()).exitCode());
+        assertEquals(2, cli("check-linkage", "--new", scenario.newJar().toString()).exitCode());
         assertEquals(2, cli("index", "--classpath", scenario.classpathDir().toString()).exitCode());
     }
 }

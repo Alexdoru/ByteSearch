@@ -3,7 +3,7 @@
 ByteSearch is a static bytecode analysis CLI tool for the JVM. It loads a set of jars into one in-memory index and runs
 analyses on it. See [SPEC.md](SPEC.md) for the full specification.
 
-Status: milestone M3. `check-linkage-errors` reports what a change to one artifact breaks in the others:
+Status: milestone M3. `check-linkage` reports what a change to one artifact breaks in the others:
 - references (calls, field accesses, type uses, method handles, invokedynamic and ConstantDynamic),
 - class hierarchies (final classes and methods, new abstract methods, overrides that stopped overriding),
 - references from the changed artifact into older versions of its dependencies (outgoing check),
@@ -17,8 +17,8 @@ instead of hundreds of jars. `search` and the reflection heuristics come in late
 
 | Command | Description |
 |---|---|
-| [`check-linkage-errors`](#check-linkage-errors) | Reports references from other artifacts that a change to one artifact newly breaks, or with `--all`, everything already broken on a classpath. |
-| [`index`](#index) | Indexes a classpath and platform classes into one `.bsindex` file for `check-linkage-errors --index`. |
+| [`check-linkage`](#check-linkage) | Reports references from other artifacts that a change to one artifact newly breaks, or with `--all`, everything already broken on a classpath. |
+| [`index`](#index) | Indexes a classpath and platform classes into one `.bsindex` file for `check-linkage --index`. |
 | [`index-info`](#index-info) | Prints an index file's header and artifacts, with versions and sizes. |
 
 Commands are run as `java -jar bytesearch-<version>-all.jar <command> [options]`. Every command also takes
@@ -26,10 +26,10 @@ Commands are run as `java -jar bytesearch-<version>-all.jar <command> [options]`
 
 ## Command reference
 
-### check-linkage-errors
+### check-linkage
 
 ```
-java -jar bytesearch-<version>-all.jar check-linkage-errors \
+java -jar bytesearch-<version>-all.jar check-linkage \
   (--classpath path/to/other/jars | --index deps.bsindex) \
   --new build/libs/my-artifact.jar \
   [--old base/build/libs/my-artifact.jar] \
@@ -67,7 +67,7 @@ Exit codes: `0` no failing findings, `1` failing findings, `2` usage or internal
 #### Whole classpath
 
 ```
-java -jar bytesearch-<version>-all.jar check-linkage-errors --all --classpath "path/to/jars/**" [--mixins] [--show-unknown]
+java -jar bytesearch-<version>-all.jar check-linkage --all --classpath "path/to/jars/**" [--mixins] [--show-unknown]
 ```
 
 lists everything that's already broken in a set of jars. References that can't be decided (for example into classes
@@ -92,7 +92,7 @@ Ignored findings still appear in reports, marked as ignored with their reason, b
 Running with the same jar as `--old` and `--new` over a real classpath must report zero errors:
 
 ```
-java -jar bytesearch-<version>-all.jar check-linkage-errors -cp path/to/jars \
+java -jar bytesearch-<version>-all.jar check-linkage -cp path/to/jars \
   --new path/to/jars/some-artifact.jar --old path/to/jars/some-artifact.jar --mixins
 ```
 
@@ -104,7 +104,7 @@ a single `.bsindex` file:
 ```
 java -jar bytesearch-<version>-all.jar index --classpath "path/to/jars/**" [--platform path/to/platform/jars] \
   [--metadata metadata.json] --out deps.bsindex [--info-out deps.json]
-java -jar bytesearch-<version>-all.jar check-linkage-errors --index deps.bsindex --new build/libs/my-artifact.jar
+java -jar bytesearch-<version>-all.jar check-linkage --index deps.bsindex --new build/libs/my-artifact.jar
 ```
 
 | Option | Argument | Default | Description |
@@ -122,13 +122,13 @@ java -jar bytesearch-<version>-all.jar check-linkage-errors --index deps.bsindex
   index. `--old` and `--new` are always read from jars. Without `--old`, the indexed version of the changed artifact
   is the baseline.
 - `--metadata` is applied when indexing; reports then take the classpath label, version and missing artifacts from the
-  index. A `--metadata` given to `check-linkage-errors` applies to its `--classpath` jars only.
+  index. A `--metadata` given to `check-linkage` applies to its `--classpath` jars only.
 - `--info-out` writes a small JSON (`formatVersion`, `toolVersion`, `sha256`, `label`, `version`, `created`,
   `artifacts`, `missing`) for workflows that publish and download index files. `index-info --json` prints the same.
 - An index file can only be read by a ByteSearch version with the same index format. Otherwise ByteSearch exits with
   code 2 and names the version that wrote the file, so CI should run the `toolVersion` from the info JSON.
 - `reflectionApis` facts for the reflection heuristics (M7) will be stored at index time: config files given later to
-  `check-linkage-errors` can only use facts the index has.
+  `check-linkage` can only use facts the index has.
 
 Measured on 248 jars from a Gradle cache (1.3 GB, 328,802 classes): the index is 135.5 MB and takes 6 s to build, and
 loading it takes 0.9 s instead of 3.6 s for parsing the jars.
@@ -150,6 +150,6 @@ class count, size and origin.
 
 ## CI
 
-[`examples/github-actions/check-linkage-errors.yml`](examples/github-actions/check-linkage-errors.yml) is a generic
+[`examples/github-actions/check-linkage.yml`](examples/github-actions/check-linkage.yml) is a generic
 GitHub Actions workflow: it builds the pull request and its base branch, downloads a published index file and the
 ByteSearch version that wrote it, runs the check and writes the markdown report to the job summary.

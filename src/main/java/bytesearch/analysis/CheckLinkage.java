@@ -37,17 +37,17 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
- * Runs {@code check-linkage-errors}: loads the inputs, builds the OLD and NEW worlds (or the one world of --all)
+ * Runs {@code check-linkage}: loads the inputs, builds the OLD and NEW worlds (or the one world of --all)
  * and runs the analyses.
  */
-public final class CheckLinkageErrors {
+public final class CheckLinkage {
 
     private static final int DUPLICATE_PACKAGE_STATS_LIMIT = 20;
 
     private final PrintStream log;
 
     /** @param log receives warnings and --verbose output */
-    public CheckLinkageErrors(PrintStream log) {
+    public CheckLinkage(PrintStream log) {
         this.log = log;
     }
 
@@ -186,7 +186,7 @@ public final class CheckLinkageErrors {
                 preexisting, unknown, FindingGroups.count(findings, Finding::ignored));
         final Report.IndexFile indexFile = index == null ? null : new Report.IndexFile(
                 options.index().getFileName().toString(), index.formatVersion(), index.toolVersion(), index.created());
-        return new Report("bytesearch", ToolInfo.version(), "check-linkage-errors", options.all() ? "all" : "diff",
+        return new Report("bytesearch", ToolInfo.version(), "check-linkage", options.all() ? "all" : "diff",
                 fromMetadata ? metadata.label() : index.label(), fromMetadata ? metadata.version() : index.version(),
                 !platformAll.isEmpty(), indexFile, inputs, missing, timings, counts, findings,
                 diagnostics.warnings());

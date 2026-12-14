@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class CheckLinkageErrorsTest {
+class CheckLinkageTest {
 
     private static final String OLD_API = "package t; public class Api { public static void gone() { } public static void kept() { } }";
     private static final String NEW_API = "package t; public class Api { public static void kept() { } }";

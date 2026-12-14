@@ -62,7 +62,7 @@ jobs:
         id: check
         run: |
           set +e
-          java -jar bytesearch.jar check-linkage-errors \
+          java -jar bytesearch.jar check-linkage \
             --index deps.bsindex \
             --new pr/build/libs/<artifact>.jar \
             --old base/build/libs/<artifact>.jar \

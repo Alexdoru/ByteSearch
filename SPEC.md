@@ -4,7 +4,7 @@ ByteSearch is a static bytecode analysis tool for the JVM. It loads a set of jar
 
 It's built for ecosystems where many independently released **artifacts** (jars) run together and call into each other without stable APIs: plugin systems, modpacks, large multi-repo applications. Nothing in the tool is specific to one ecosystem. Its first user is the GT New Horizons Minecraft modpack, whose integration is described separately in **Part B**.
 
-The first and most important analysis is **`check-linkage-errors`**: a CI gate that tells a pull request author, *before merge*, that their change to artifact X breaks artifact Y at runtime (`NoSuchMethodError`, `NoSuchFieldError`, `NoClassDefFoundError`, `IncompatibleClassChangeError`, `IllegalAccessError`, `AbstractMethodError`, Mixin apply failures, …).
+The first and most important analysis is **`check-linkage`**: a CI gate that tells a pull request author, *before merge*, that their change to artifact X breaks artifact Y at runtime (`NoSuchMethodError`, `NoSuchFieldError`, `NoClassDefFoundError`, `IncompatibleClassChangeError`, `IllegalAccessError`, `AbstractMethodError`, Mixin apply failures, …).
 
 The second is **`search`**: ad-hoc queries over the whole classpath's bytecode ("who calls this method?", "who mixes into this class?", "which artifacts subclass this?"). The architecture must make it easy to add more analyses and queries later.
 
@@ -56,7 +56,7 @@ bytesearch/
   metadata/    metadata file (§A3.2) parsing
   mixin/       mixin metadata extraction + selector/target matching
   forgeat/     Forge access transformer parsing + effective-access overlay (§A4.11)
-  analysis/    check-linkage-errors, usages, future analyses
+  analysis/    check-linkage, usages, future analyses
   search/      query parsing + query implementations
   index/       index file reader/writer (§A6)
   report/      Finding model, text / markdown / json renderers
@@ -152,10 +152,10 @@ Lambdas, method references (`Foo::bar`, `Foo::new`), records, string concatenati
 5. **Runtime error reported:** a broken reference inside a call site fails when that call site is first executed, as `BootstrapMethodError` wrapping the underlying error. Set `expectedRuntimeError` accordingly (e.g. `java.lang.BootstrapMethodError: java.lang.NoSuchMethodError`), and say "via lambda / method reference" or "via invokedynamic bootstrap" in the message so authors can find the code.
 
 These references are stored in the index file like any other (§A6.2), and `search --refs-to` returns them, marked with how they were reached.
-Descriptor-only type mentions (parameter/return types) are **not** linkage-relevant on their own. Record them for `search`, but don't report them in `check-linkage-errors` (the JVM resolves them lazily).
+Descriptor-only type mentions (parameter/return types) are **not** linkage-relevant on their own. Record them for `search`, but don't report them in `check-linkage` (the JVM resolves them lazily).
 
 ### A3.4 Worlds
-A **World** is an ordered set of artifacts used for resolution: `platform` + `jdk` + the classpath. Class lookup by internal name returns the first definition in deterministic order. Duplicate definitions across artifacts must be recorded (exposed by `search --duplicates`). In `check-linkage-errors`, a class defined in the target artifact wins over copies elsewhere. Exception: `java/**` classes always come from the JDK (the JVM refuses to define them in any other loader).
+A **World** is an ordered set of artifacts used for resolution: `platform` + `jdk` + the classpath. Class lookup by internal name returns the first definition in deterministic order. Duplicate definitions across artifacts must be recorded (exposed by `search --duplicates`). In `check-linkage`, a class defined in the target artifact wins over copies elsewhere. Exception: `java/**` classes always come from the JDK (the JVM refuses to define them in any other loader).
 
 Indexing must be done **once per jar** and shared between the "old" and "new" worlds (they differ only in the target artifacts). Parallelize jar parsing.
 
@@ -189,11 +189,11 @@ On `RESOLVED`, also run the link-time checks that turn into runtime errors:
 
 ---
 
-## A4. Command: `check-linkage-errors`
+## A4. Command: `check-linkage`
 
 ### A4.1 Purpose and CLI
 ```
-bytesearch check-linkage-errors
+bytesearch check-linkage
   --new <jar|dir>...            the changed artifact as built by the PR
   --old <jar|dir>...            the same artifact before the change (optional, see below)
   --all                         check the whole classpath instead of a change (§A4.8);
@@ -296,7 +296,7 @@ An index file (§A6) is the intended place for platform classes: they're indexed
 Reports print a one-line notice when no platform classes were provided.
 
 ### A4.8 Whole-classpath mode (`--all`)
-`check-linkage-errors --all` resolves every reference in the classpath against the classpath itself (no old/new diff) and reports every `FAILED` reference and failing link check as an ERROR. `UNKNOWN` results are counted, and listed as INFO findings with `--show-unknown`. Hierarchy, outgoing and Mixin checks apply in their non-diff form (e.g. a mixin selector that matches nothing).
+`check-linkage --all` resolves every reference in the classpath against the classpath itself (no old/new diff) and reports every `FAILED` reference and failing link check as an ERROR. `UNKNOWN` results are counted, and listed as INFO findings with `--show-unknown`. Hierarchy, outgoing and Mixin checks apply in their non-diff form (e.g. a mixin selector that matches nothing).
 In this mode, the outgoing check is part of the reference check (every reference is checked anyway), OVERRIDE_LOST has no non-diff form, and a mixin whose target class can't be decided counts as unknown.
 
 It lists everything that's *already* broken in a classpath. That's useful on its own (a "health report" for a set of artifacts), and it explains "pre-existing" counts in PR reports.
@@ -407,7 +407,7 @@ public com.example.Outer$Inner                                 # the class itsel
 ## A6. Index file
 
 ### A6.1 Why
-Reading a few hundred jars (several hundred MB) in every CI run is slow and wasteful, and so is providing platform classes to every run. Instead, a classpath can be indexed **once** into a single **index file** (`.bsindex`). CI runs read only that file plus the PR's own jars, and run `check-linkage-errors --index` against it.
+Reading a few hundred jars (several hundred MB) in every CI run is slow and wasteful, and so is providing platform classes to every run. Instead, a classpath can be indexed **once** into a single **index file** (`.bsindex`). CI runs read only that file plus the PR's own jars, and run `check-linkage --index` against it.
 
 Other benefits:
 - Platform classes are indexed once into the file, so every CI run gets them for free (§A4.7).
@@ -423,7 +423,7 @@ The index file is the serialized index of a World (§A3.4): every classpath arti
 - **References** per method: kind, owner, name, desc, opcode, `itf` flag, line numbers. That's also enough to evaluate `@At(INVOKE/FIELD/NEW)` against classpath method bodies for the outgoing mixin check, since `@At` matching only needs those instructions. Method bodies themselves aren't stored.
 - **Mixin data and reflection facts are always stored**, even though their checks are opt-in, so `--mixins`/`--reflection` work against any index file.
 - **Forge access transformer rules** (§A4.11) are always stored too, parsed, per top-level artifact (with their AT file name and line), so `--forge-at` works against any index file. Adding them bumps `formatVersion` (M4).
-- **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. (Configs given later to `check-linkage-errors` can only use facts the index has; document this.) Until M7 implements the heuristics, no facts are extracted; the header already records the `reflectionApis` the index was built with, and M7 bumps `formatVersion`.
+- **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. (Configs given later to `check-linkage` can only use facts the index has; document this.) Until M7 implements the heuristics, no facts are extracted; the header already records the `reflectionApis` the index was built with, and M7 bumps `formatVersion`.
 - **String constants** per artifact, deduplicated, with locations (for `search --strings` and §A4.6). They're stored as the STRING_CONSTANT references of each method (so with class, method and line), and each string is stored once per artifact in its string pool.
 - **Mixin config JSON data** (§A5).
 
@@ -531,24 +531,24 @@ This lists every member of the target artifact used by other artifacts (with cou
      - index round-trip (the rules come from an index file)
    - metadata file: names/versions/attributes/source links in reports, unmatched entries, `missing` list
    - nested jars, duplicate classes, unparseable class file
-2. **Self-consistency test:** `check-linkage-errors` with `--old` == `--new` over a real classpath must yield zero ERRORs (document how to run it; not part of unit tests because it needs a real classpath).
+2. **Self-consistency test:** `check-linkage` with `--old` == `--new` over a real classpath must yield zero ERRORs (document how to run it; not part of unit tests because it needs a real classpath).
 3. Golden-file tests for the markdown and JSON renderers.
-4. **Index round-trip:** for the fixture jars (and, manually, a real classpath), `check-linkage-errors` must give identical findings whether the classpath comes from `--classpath` jars or from an index file built from those jars. Also test that an index file with a different `formatVersion` is rejected cleanly.
+4. **Index round-trip:** for the fixture jars (and, manually, a real classpath), `check-linkage` must give identical findings whether the classpath comes from `--classpath` jars or from an index file built from those jars. Also test that an index file with a different `formatVersion` is rejected cleanly.
 
 ---
 
 ## A10. Generic CI usage
-The tool ships a plain example in `examples/github-actions/check-linkage-errors.yml`, not tied to any ecosystem: build the PR's artifact and the base branch's artifact, get the other artifacts (from a folder, a published index file, or a dependency resolution step), then run:
+The tool ships a plain example in `examples/github-actions/check-linkage.yml`, not tied to any ecosystem: build the PR's artifact and the base branch's artifact, get the other artifacts (from a folder, a published index file, or a dependency resolution step), then run:
 ```
-java -jar bytesearch.jar check-linkage-errors --index deps.bsindex --new build/libs/new.jar --old base/build/libs/old.jar \
+java -jar bytesearch.jar check-linkage --index deps.bsindex --new build/libs/new.jar --old base/build/libs/old.jar \
   --format markdown --output report.md --format json --output report.json
 ```
 and write `report.md` to the job summary. All downloading is done by workflow steps; the tool only reads paths.
 
 **Local usage** (README):
 ```
-java -jar bytesearch.jar check-linkage-errors --classpath path/to/other/jars --new build/libs/my-artifact.jar
-java -jar bytesearch.jar check-linkage-errors --index downloaded.bsindex --new build/libs/my-artifact.jar
+java -jar bytesearch.jar check-linkage --classpath path/to/other/jars --new build/libs/my-artifact.jar
+java -jar bytesearch.jar check-linkage --index downloaded.bsindex --new build/libs/my-artifact.jar
 java -jar bytesearch.jar search --classpath path/to/jars --refs-to 'com/example/Foo#*'
 ```
 
@@ -584,7 +584,7 @@ GTNH's platform classes are Minecraft 1.7.10 + Forge, **in the same naming as re
 
 Also check whether those platform classes already have Forge's own access transformers (`fml_at.cfg`, `forge_at.cfg`) applied. ByteSearch doesn't read ATs from platform artifacts (§A4.11), so if they aren't applied, propose a spec change rather than working around it.
 
-GTNH runs `check-linkage-errors` with `--forge-at`: many mods use `FMLAT` access transformers, and without it their accesses are reported as ILLEGAL_ACCESS.
+GTNH runs `check-linkage` with `--forge-at`: many mods use `FMLAT` access transformers, and without it their accesses are reported as ILLEGAL_ACCESS.
 
 ## B3. Metadata generator
 `integrations/gtnh/make-metadata.py`: a dependency-free Python 3 script that reads **local copies** of a manifest (`daily.json`) and `gtnh-assets.json` and writes a ByteSearch metadata file (§A3.2):
@@ -594,7 +594,7 @@ GTNH runs `check-linkage-errors` with `--forge-at`: many mods use `FMLAT` access
 - Mods whose version can't be found, or that are private, go to `missing` with a reason.
 
 ## B4. GTNH config
-`integrations/gtnh/bytesearch-gtnh.json`: the GTNH-wide config passed to `index` and `check-linkage-errors`, containing at least `reflectionApis` for Forge's helpers: `cpw/mods/fml/relauncher/ReflectionHelper` (`findField`, `findMethod`, `getPrivateValue`, `setPrivateValue`) and `cpw/mods/fml/common/ObfuscationReflectionHelper` (`getPrivateValue`, `setPrivateValue`), with the right `classArg`/`nameArgs` for each overload. A mod repository's own `bytesearch.json` (repo root, optional) is merged after it.
+`integrations/gtnh/bytesearch-gtnh.json`: the GTNH-wide config passed to `index` and `check-linkage`, containing at least `reflectionApis` for Forge's helpers: `cpw/mods/fml/relauncher/ReflectionHelper` (`findField`, `findMethod`, `getPrivateValue`, `setPrivateValue`) and `cpw/mods/fml/common/ObfuscationReflectionHelper` (`getPrivateValue`, `setPrivateValue`), with the right `classArg`/`nameArgs` for each overload. A mod repository's own `bytesearch.json` (repo root, optional) is merged after it.
 
 ## B5. Daily build step and publishing
 The index is built by the DreamAssemblerXXL **daily modpack build** workflow (`.github/workflows/daily-modpack-build.yml`) and published as an **artifact of that workflow run**, alongside its other artifacts. Nothing is published to releases.
@@ -629,7 +629,7 @@ Modelled on `GTNH-Actions-Workflows/.github/workflows/latest-daily-integration-t
      4. **Index:** find the latest run of `daily-modpack-build.yml` in `GTNewHorizons/DreamAssemblerXXL` on `master` **whose conclusion is `success`** (`GET /repos/GTNewHorizons/DreamAssemblerXXL/actions/workflows/daily-modpack-build.yml/runs?branch=master&status=success&per_page=1`). Runs that failed, were cancelled (including "no changes" days) or are still in progress are never used. Download that run's `bytesearch-index` artifact. If that run has no such artifact (e.g. the index job failed that day), fall back to the next most recent successful run that has one, looking back a bounded number of runs (e.g. 10). Cache the index with `actions/cache`, keyed on the daily run id.
      5. Read `toolVersion` from `gtnh-daily-index.json`, download that ByteSearch release jar (unless pinned) and verify the index `sha256`. Also fetch `bytesearch-gtnh.json`.
      6. If no usable index was found, or it can't be read: set the commit status to `error` ("ByteSearch index unavailable") and stop. This is an infrastructure problem, not a PR failure.
-     7. Run `check-linkage-errors --index gtnh-daily.bsindex --new <pr jar> [--old <base jar>] --config bytesearch-gtnh.json [--config bytesearch.json] [--forge-at] --fail-on error` with markdown + json output.
+     7. Run `check-linkage --index gtnh-daily.bsindex --new <pr jar> [--old <base jar>] --config bytesearch-gtnh.json [--config bytesearch.json] [--forge-at] --fail-on error` with markdown + json output.
      8. Report (see "Reporting on the PR" below).
    - Inputs: `bytesearch-version` (optional pin, default: `toolVersion` from the info JSON), `comment` (bool, default true), `mixins` (bool, default false), `reflection` (bool, default false), `forge-at` (bool, default true). The three booleans map to the `--mixins`, `--reflection` and `--forge-at` flags.
    - **Verify during implementation:** whether the default `GITHUB_TOKEN` of a mod repository's workflow can download artifacts from another public repository's workflow runs (`actions/download-artifact` with `repository` + `run-id` + `github-token`). If it can't, document the org-level secret (a token with `actions: read` on DreamAssemblerXXL) the workflow needs.
@@ -653,21 +653,21 @@ Modelled on `GTNH-Actions-Workflows/.github/workflows/latest-daily-integration-t
 **Local usage for GTNH developers** (in `integrations/gtnh/README.md`):
 ```
 # with the bytesearch-index artifact downloaded by hand from a successful daily build run
-java -jar bytesearch.jar check-linkage-errors --index gtnh-daily.bsindex --config bytesearch-gtnh.json --forge-at --new build/libs/MyMod-1.2.3.jar
+java -jar bytesearch.jar check-linkage --index gtnh-daily.bsindex --config bytesearch-gtnh.json --forge-at --new build/libs/MyMod-1.2.3.jar
 
 # or directly against the mods folder of a local GTNH instance
-java -jar bytesearch.jar check-linkage-errors --classpath "<instance>/.minecraft/mods/**" --forge-at --new build/libs/MyMod-1.2.3.jar
+java -jar bytesearch.jar check-linkage --classpath "<instance>/.minecraft/mods/**" --forge-at --new build/libs/MyMod-1.2.3.jar
 java -jar bytesearch.jar search --classpath "<instance>/.minecraft/mods/**" --refs-to 'gregtech/api/util/GTUtility#*'
 ```
 
 ## B7. GTNH validation
-- **Self-consistency:** `check-linkage-errors` with `--old` == `--new` over the daily pack yields zero ERRORs.
+- **Self-consistency:** `check-linkage` with `--old` == `--new` over the daily pack yields zero ERRORs.
 - **Real-world incidents** (documented manual procedure): run against historical GTNH cases where a mod release broke another mod. Maintainers will supply examples. The tool must flag them.
 
 ---
 
 # Milestones
-1. **M1:** Index + resolution engine + `check-linkage-errors` for references (§A4.2), metadata file, text/json output, fixture tests.
+1. **M1:** Index + resolution engine + `check-linkage` for references (§A4.2), metadata file, text/json output, fixture tests.
 2. **M2:** hierarchy checks, outgoing check, `--all` mode, Mixin extraction + Mixin checks, markdown report, config file.
 3. **M3:** index file (`index`, reader, `index-info`, info JSON), generic example workflow, README.
 4. **M4:** Forge access transformers (`--forge-at`, §A4.11): `FMLAT` discovery and AT parsing, effective-access overlay used by every check, AT rules in the index file (`formatVersion` bump), fixture tests.

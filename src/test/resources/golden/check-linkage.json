@@ -1,7 +1,7 @@
 {
   "tool": "bytesearch",
   "toolVersion": "<version>",
-  "command": "check-linkage-errors",
+  "command": "check-linkage",
   "mode": "diff",
   "platformProvided": false,
   "inputs": [

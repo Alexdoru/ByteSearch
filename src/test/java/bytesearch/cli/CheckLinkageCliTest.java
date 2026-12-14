@@ -19,10 +19,10 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class CheckLinkageErrorsCliTest {
+class CheckLinkageCliTest {
 
-    private static final Path GOLDEN = Path.of("src/test/resources/golden/check-linkage-errors.json");
-    private static final Path MARKDOWN_GOLDEN = Path.of("src/test/resources/golden/check-linkage-errors.md");
+    private static final Path GOLDEN = Path.of("src/test/resources/golden/check-linkage.json");
+    private static final Path MARKDOWN_GOLDEN = Path.of("src/test/resources/golden/check-linkage.md");
 
     @TempDir
     Path dir;
@@ -57,7 +57,7 @@ class CheckLinkageErrorsCliTest {
     }
 
     private static List<String> baseArgs(Scenario scenario, String... extra) {
-        final List<String> args = new ArrayList<>(List.of("check-linkage-errors",
+        final List<String> args = new ArrayList<>(List.of("check-linkage",
                 "--classpath", scenario.classpathDir().toString(), "--new", scenario.newJar().toString()));
         args.addAll(List.of(extra));
         return args;
@@ -68,7 +68,7 @@ class CheckLinkageErrorsCliTest {
         final Scenario scenario = brokenScenario();
         final Result result = cli(baseArgs(scenario).toArray(String[]::new));
         assertEquals(1, result.exitCode(), result.err());
-        assertTrue(result.out().startsWith("ByteSearch check-linkage-errors: FAILED - 2 errors"), result.out());
+        assertTrue(result.out().startsWith("ByteSearch check-linkage: FAILED - 2 errors"), result.out());
         assertTrue(result.out().contains("By code: MISSING_METHOD 2"), result.out());
         final String nl = System.lineSeparator();
         assertTrue(result.out().contains("== consumer ==" + nl + nl + "  ERROR"), result.out());
@@ -109,12 +109,12 @@ class CheckLinkageErrorsCliTest {
 
     @Test
     void usageErrorsExitTwo() {
-        assertEquals(2, cli("check-linkage-errors", "--classpath", dir.toString()).exitCode());
-        final Result missing = cli("check-linkage-errors", "--classpath", dir.resolve("nope").toString(),
+        assertEquals(2, cli("check-linkage", "--classpath", dir.toString()).exitCode());
+        final Result missing = cli("check-linkage", "--classpath", dir.resolve("nope").toString(),
                 "--new", dir.resolve("new.jar").toString());
         assertEquals(2, missing.exitCode());
         assertTrue(missing.err().contains("No such file or directory"), missing.err());
-        assertEquals(2, cli("check-linkage-errors", "--classpath", dir.toString(), "--new", dir.toString(),
+        assertEquals(2, cli("check-linkage", "--classpath", dir.toString(), "--new", dir.toString(),
                 "--format", "markdown").exitCode());
         assertEquals(2, cli("no-such-command").exitCode());
     }
@@ -136,11 +136,11 @@ class CheckLinkageErrorsCliTest {
     @Test
     void allModeAndItsUsageRules() {
         final Scenario scenario = brokenScenario();
-        final Result result = cli("check-linkage-errors", "--all", "--classpath", scenario.classpathDir().toString(),
+        final Result result = cli("check-linkage", "--all", "--classpath", scenario.classpathDir().toString(),
                 "--show-unknown", "--mixins", "--format", "markdown");
         assertEquals(0, result.exitCode(), result.err());
         assertTrue(result.out().contains("no linkage problems found"), result.out());
-        assertEquals(2, cli("check-linkage-errors", "--all", "--classpath", scenario.classpathDir().toString(),
+        assertEquals(2, cli("check-linkage", "--all", "--classpath", scenario.classpathDir().toString(),
                 "--new", scenario.newJar().toString()).exitCode());
     }
 

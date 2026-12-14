@@ -4,7 +4,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Inputs of {@code check-linkage-errors}.
+ * Inputs of {@code check-linkage}.
  *
  * @param all             check the whole classpath instead of a change (SPEC §A4.8)
  * @param oldJars         empty to use the target artifact found on the classpath
