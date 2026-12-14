@@ -69,6 +69,7 @@ class CheckLinkageErrorsCliTest {
         final Result result = cli(baseArgs(scenario).toArray(String[]::new));
         assertEquals(1, result.exitCode(), result.err());
         assertTrue(result.out().startsWith("ByteSearch check-linkage-errors: FAILED - 2 errors"), result.out());
+        assertTrue(result.out().contains("By code: MISSING_METHOD 2"), result.out());
         final String nl = System.lineSeparator();
         assertTrue(result.out().contains("== consumer ==" + nl + nl + "  ERROR"), result.out());
         assertTrue(result.out().contains("not found" + nl + nl + "  ERROR"), "blank line between entries");

@@ -3,6 +3,8 @@
 
 **Classpath:** Example classpath (2026.12) | 1 ignored by configuration
 
+**By code:** `MISSING_METHOD` 1 | `OVERRIDE_LOST` 1
+
 > No platform classes were given, so references into them can only be reported as warnings.
 > Not checked (missing from the classpath): Private (private repository)
 

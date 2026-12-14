@@ -2,6 +2,7 @@ package bytesearch.report;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +59,23 @@ final class ReportSections {
             out.append(i == 0 ? "" : ", ").append(f.lines().get(i));
         }
         return out.toString();
+    }
+
+    /**
+     * Counted problems (see {@link FindingGroups}) per code, most frequent first, then in declaration order; codes
+     * without problems are left out.
+     */
+    static Map<FindingCode, Integer> countsByCode(List<Finding> findings) {
+        final Map<FindingCode, Integer> counts = new EnumMap<>(FindingCode.class);
+        for (final FindingGroups.Group group : FindingGroups.group(findings.stream().filter(Finding::counts).toList())) {
+            counts.merge(group.first().code(), 1, Integer::sum);
+        }
+        final Map<FindingCode, Integer> sorted = new LinkedHashMap<>();
+        counts.entrySet().stream()
+                .sorted(Map.Entry.<FindingCode, Integer>comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .forEach(e -> sorted.put(e.getKey(), e.getValue()));
+        return sorted;
     }
 
     static String plural(int count, String word) {

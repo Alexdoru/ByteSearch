@@ -1,6 +1,7 @@
 package bytesearch.report;
 
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /** Terminal output, grouped by consumer artifact. */
@@ -30,6 +31,11 @@ public final class TextRenderer implements Renderer {
                 out.append(" (").append(report.classpathVersion()).append(")");
             }
             out.append(NL);
+        }
+        final Map<FindingCode, Integer> byCode = ReportSections.countsByCode(report.findings());
+        if (!byCode.isEmpty()) {
+            out.append("By code: ").append(byCode.entrySet().stream()
+                    .map(e -> e.getKey() + " " + e.getValue()).collect(Collectors.joining(", "))).append(NL);
         }
         if (!report.platformProvided()) {
             out.append("Note: no platform classes given (--platform); lookups reaching them are reported as unknown.")

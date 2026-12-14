@@ -67,6 +67,17 @@ class MarkdownRendererTest {
     }
 
     @Test
+    void countsPerCodeAtTheTop() {
+        final Finding field = finding("a", 3, Severity.ERROR).toBuilder().code(FindingCode.MISSING_FIELD).build();
+        final Finding repeated = finding("a", 4, Severity.ERROR, "t/Api.m0 ()V", "Method t/Api.m0 ()V not found");
+        final String markdown = new MarkdownRenderer().render(report(List.of(
+                finding("a", 0, Severity.ERROR), finding("a", 1, Severity.ERROR), repeated, field)));
+        assertTrue(markdown.contains("**By code:** `MISSING_METHOD` 2 | `MISSING_FIELD` 1\n\n"), markdown);
+        assertTrue(markdown.indexOf("**By code:**") < markdown.indexOf("#### a"), "at the top");
+        assertFalse(new MarkdownRenderer().render(report(List.of())).contains("By code"));
+    }
+
+    @Test
     void sameProblemFromSeveralMethodsIsOneEntry() {
         final String target = "t/Api.gone ()V";
         final String message = "Method t/Api.gone ()V not found";

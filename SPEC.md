@@ -331,6 +331,7 @@ Group in reports: the `text` and `markdown` renderers show one entry per problem
 - `markdown`: for PR comments and CI job summaries. Starts with a one-line verdict and counts by severity, then the classpath `label`/`version` (from the metadata) and a section per consumer artifact (a collapsible `<details>` once there are more than ~5 findings), most severe first. Hard cap the size (configurable, default 60 000 chars to fit a GitHub comment) with "N more findings in the JSON report". Include a hidden marker `<!-- bytesearch-report -->` so CI can update a comment in place.
   The cap is set with `--markdown-limit <chars>`. The output is ASCII-only (GitHub emoji shortcodes such as `:x:`), so it survives any console or file encoding. Pre-existing findings (with `--show-preexisting`) and ignored findings go into collapsed sections at the end.
   When the consumer artifact has a `sourceUrlTemplate`, link each location with it. Skip the link when the source file isn't `.java` (the template assumes a Java source layout) unless the template doesn't use `{path}`.
+- `text` and `markdown` show, below the verdict, the number of counted problems per finding code (most frequent first; pre-existing and ignored findings aren't included).
 - `json`: the full finding list plus run metadata (tool version, inputs with sha256, classpath label/version, timings, counts, pre-existing count), with each artifact's `attributes`.
 
 ### A4.10 Config file (`bytesearch.json`)

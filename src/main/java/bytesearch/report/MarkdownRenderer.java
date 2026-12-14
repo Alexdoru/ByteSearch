@@ -2,6 +2,7 @@ package bytesearch.report;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Markdown for PR comments and CI job summaries (SPEC §A4.9): a verdict line, then a section per consumer
@@ -94,6 +95,12 @@ public final class MarkdownRenderer implements Renderer {
         }
         if (!details.isEmpty()) {
             out.append(details).append('\n').append('\n');
+        }
+        final Map<FindingCode, Integer> byCode = ReportSections.countsByCode(report.findings());
+        if (!byCode.isEmpty()) {
+            out.append("**By code:** ").append(byCode.entrySet().stream()
+                    .map(e -> "`" + e.getKey() + "` " + e.getValue()).collect(Collectors.joining(" | ")))
+                    .append('\n').append('\n');
         }
         if (!report.platformProvided()) {
             out.append("> No platform classes were given, so references into them can only be reported as warnings.\n");
