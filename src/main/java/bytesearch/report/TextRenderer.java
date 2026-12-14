@@ -52,35 +52,38 @@ public final class TextRenderer implements Renderer {
             return;
         }
         out.append(NL).append("== ").append(heading).append(" ==").append(NL);
-        findings.forEach(finding -> renderFinding(out, finding));
+        FindingGroups.group(findings).forEach(group -> renderGroup(out, group));
     }
 
-    private static void renderFinding(StringBuilder out, Finding f) {
-        out.append("  ").append(f.preexisting() ? "PRE-EXISTING" : f.severity().name()).append(' ')
-                .append(f.code()).append("  ").append(ReportSections.location(f));
-        final String lines = ReportSections.lines(f);
-        if (!lines.isEmpty()) {
-            out.append(' ').append(lines);
-        }
-        if (f.sourceFile() != null) {
-            out.append(" (").append(f.sourceFile()).append(')');
+    private static void renderGroup(StringBuilder out, FindingGroups.Group group) {
+        final Finding first = group.first();
+        out.append("  ").append(first.preexisting() ? "PRE-EXISTING" : first.severity().name()).append(' ')
+                .append(first.code()).append("  ").append(first.targetMember());
+        if (first.targetArtifact() != null) {
+            out.append(" in ").append(first.targetArtifact());
         }
         out.append(NL);
-        out.append("      -> ").append(f.targetMember());
-        if (f.targetArtifact() != null) {
-            out.append(" in ").append(f.targetArtifact());
+        for (final Finding f : group.findings()) {
+            out.append("      ").append(ReportSections.location(f));
+            final String lines = ReportSections.lines(f);
+            if (!lines.isEmpty()) {
+                out.append(' ').append(lines);
+            }
+            if (f.sourceFile() != null) {
+                out.append(" (").append(f.sourceFile()).append(')');
+            }
+            if (f.expectedRuntimeError() != null) {
+                out.append("  [").append(f.expectedRuntimeError()).append(']');
+            }
+            out.append(NL);
+            if (f.sourceUrl() != null) {
+                out.append("        ").append(f.sourceUrl()).append(NL);
+            }
         }
-        if (f.expectedRuntimeError() != null) {
-            out.append("  [").append(f.expectedRuntimeError()).append(']');
-        }
-        out.append(NL);
-        out.append("      ").append(f.message()).append(NL);
-        if (f.ignored()) {
-            out.append("      ignored: ").append(f.ignoreReason() == null ? "(no reason given)" : f.ignoreReason())
-                    .append(NL);
-        }
-        if (f.sourceUrl() != null) {
-            out.append("      ").append(f.sourceUrl()).append(NL);
+        out.append("      ").append(first.message()).append(NL);
+        if (first.ignored()) {
+            out.append("      ignored: ")
+                    .append(first.ignoreReason() == null ? "(no reason given)" : first.ignoreReason()).append(NL);
         }
     }
 }

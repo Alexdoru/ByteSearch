@@ -70,7 +70,8 @@ class CheckLinkageErrorsCliTest {
         assertEquals(1, result.exitCode(), result.err());
         assertTrue(result.out().startsWith("ByteSearch check-linkage-errors: FAILED - 2 errors"), result.out());
         assertTrue(result.out().contains("== consumer =="), result.out());
-        assertTrue(result.out().contains("MISSING_METHOD  c/User.use()Ljava/lang/Runnable; lines 4, 7"), result.out());
+        assertTrue(result.out().contains("ERROR MISSING_METHOD  t/Api.gone ()V in target"), result.out());
+        assertTrue(result.out().contains("      c/User.use()Ljava/lang/Runnable; lines 4, 7 (User.java)"), result.out());
         assertTrue(result.out().contains("no platform classes given"), result.out());
     }
 

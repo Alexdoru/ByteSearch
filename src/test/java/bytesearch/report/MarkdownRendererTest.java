@@ -11,7 +11,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MarkdownRendererTest {
 
+    /** A finding in consumer class c/User{index} about a target member of its own, t/Api.m{index}. */
     private static Finding finding(String artifact, int index, Severity severity) {
+        return finding(artifact, index, severity, "t/Api.m" + index + " ()V", "Method t/Api.m" + index + " ()V not found");
+    }
+
+    private static Finding finding(String artifact, int index, Severity severity, String target, String message) {
         return Finding.builder()
                 .severity(severity)
                 .code(FindingCode.MISSING_METHOD)
@@ -20,15 +25,15 @@ class MarkdownRendererTest {
                 .consumerMethod("use()V")
                 .lines(List.of(index + 1))
                 .targetArtifact("target")
-                .targetMember("t/Api.<init> ()V")
+                .targetMember(target)
                 .expectedRuntimeError("java.lang.NoSuchMethodError")
-                .message("Constructor t/Api.<init> ()V not found")
+                .message(message)
                 .build();
     }
 
     private static Report report(List<Finding> findings) {
-        final int errors = (int) findings.stream().filter(f -> f.severity() == Severity.ERROR).count();
-        final int warnings = (int) findings.stream().filter(f -> f.severity() == Severity.WARNING).count();
+        final int errors = FindingGroups.count(findings, f -> f.severity() == Severity.ERROR);
+        final int warnings = FindingGroups.count(findings, f -> f.severity() == Severity.WARNING);
         return new Report("bytesearch", "1.0", "check-linkage-errors", "diff", null, null, true, null, List.of(), List.of(),
                 Map.of(), new Report.Counts(errors, warnings, 0, 0, 0, 0), findings, List.of());
     }
@@ -39,7 +44,8 @@ class MarkdownRendererTest {
                 .contains(":white_check_mark: no linkage problems found"));
         assertTrue(new MarkdownRenderer().render(report(List.of(finding("a", 0, Severity.WARNING))))
                 .contains(":warning: passed with 1 warning"));
-        final String failing = new MarkdownRenderer().render(report(List.of(finding("a", 0, Severity.ERROR))));
+        final String failing = new MarkdownRenderer().render(report(List.of(finding("a", 0, Severity.ERROR,
+                "t/Api.<init> ()V", "Constructor t/Api.<init> ()V not found"))));
         assertTrue(failing.startsWith(MarkdownRenderer.MARKER + "\n"));
         assertTrue(failing.contains(":x: 1 error, 0 warnings"));
         assertTrue(failing.contains("`t/Api.<init> ()V`"), failing);
@@ -54,9 +60,24 @@ class MarkdownRendererTest {
         }
         findings.add(finding("small", 0, Severity.WARNING));
         final String markdown = new MarkdownRenderer().render(report(findings));
-        assertTrue(markdown.contains("#### big (6 errors)\n\n<details><summary>6 findings</summary>"), markdown);
+        assertTrue(markdown.contains("#### big (6 errors)\n\n<details><summary>6 problems</summary>"), markdown);
         assertTrue(markdown.contains("#### small (1 warning)\n\n- "), markdown);
         assertTrue(markdown.indexOf("#### big") < markdown.indexOf("#### small"), "errors first");
+    }
+
+    @Test
+    void sameProblemFromSeveralMethodsIsOneEntry() {
+        final String target = "t/Api.gone ()V";
+        final String message = "Method t/Api.gone ()V not found";
+        final Finding first = finding("a", 1, Severity.ERROR, target, message);
+        final Finding second = finding("a", 2, Severity.ERROR, target, message).toBuilder().lines(List.of(7, 9)).build();
+        final String markdown = new MarkdownRenderer().render(report(List.of(first, second)));
+        assertTrue(markdown.contains(":x: 1 error, 0 warnings"), markdown);
+        assertTrue(markdown.contains("#### a (1 error)\n\n"
+                + "- **ERROR** `MISSING_METHOD` `t/Api.gone ()V` in target  \n"
+                + "  `c/User1.use()V` line 2 - `java.lang.NoSuchMethodError`  \n"
+                + "  `c/User2.use()V` lines 7, 9 - `java.lang.NoSuchMethodError`  \n"
+                + "  Method t/Api.gone ()V not found\n"), markdown);
     }
 
     @Test

@@ -44,6 +44,18 @@ class CheckLinkageErrorsTest {
     }
 
     @Test
+    void sameProblemFromSeveralMethodsCountsOnce() {
+        final Report report = new Scenario(dir)
+                .old(OLD_API)
+                .newer(NEW_API)
+                .consumer("package c; public class User { void a() { t.Api.gone(); } void b() { t.Api.gone(); } }",
+                        "package c; public class Other { void c() { t.Api.gone(); t.Api.kept(); } }")
+                .run();
+        assertEquals(3, report.findings().size());
+        assertEquals(1, report.counts().errors());
+    }
+
+    @Test
     void preexistingBreakageIsCountedButNotListed() {
         final Report report = preexistingScenario().run();
         assertNone(report.findings());

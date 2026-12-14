@@ -26,10 +26,11 @@ public record Report(String tool, String toolVersion, String command, String mod
     }
 
     /**
-     * @param errors      counted errors (not pre-existing, not ignored); likewise warnings and infos
+     * @param errors      counted errors (not pre-existing, not ignored), as problems: findings with the same severity,
+     *                    code, target and message in one consumer artifact count once; likewise warnings and infos
      * @param preexisting problems that already existed before the change, whether listed or not
      * @param unknown     references that couldn't be decided (--all mode), whether listed or not
-     * @param ignored     findings matched by an "ignore" entry of the config file
+     * @param ignored     problems matched by an "ignore" entry of the config file, counted like errors
      */
     public record Counts(int errors, int warnings, int infos, int preexisting, int unknown, int ignored) {
     }

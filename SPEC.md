@@ -324,6 +324,8 @@ message       human readable
 ```
 Deduplicate: identical `(code, consumerClass, consumerMethod, targetMember)` collapse into one finding listing all line numbers.
 
+Group in reports: the `text` and `markdown` renderers show one entry per problem, that is per (consumer artifact, severity, code, target member, message), with every consumer method where it occurs listed under it (each with its lines, source link and runtime error). The JSON report keeps one finding per consumer method. Report counts (the verdict, section headings and the JSON `counts` errors/warnings/infos/ignored) count problems; `preexisting` and `unknown` count references.
+
 **Renderers:**
 - `text`: for terminals, grouped by consumer artifact.
 - `markdown`: for PR comments and CI job summaries. Starts with a one-line verdict and counts by severity, then the classpath `label`/`version` (from the metadata) and a section per consumer artifact (a collapsible `<details>` once there are more than ~5 findings), most severe first. Hard cap the size (configurable, default 60 000 chars to fit a GitHub comment) with "N more findings in the JSON report". Include a hidden marker `<!-- bytesearch-report -->` so CI can update a comment in place.

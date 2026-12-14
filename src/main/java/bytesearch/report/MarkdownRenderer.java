@@ -38,7 +38,7 @@ public final class MarkdownRenderer implements Renderer {
         for (final Map.Entry<String, List<Finding>> section : ReportSections.byArtifact(report.findings()).entrySet()) {
             final List<Finding> findings = section.getValue();
             final int written = section(out, "#### " + escape(section.getKey()) + " (" + sectionCounts(findings) + ")",
-                    findings, findings.size() > COLLAPSE_THRESHOLD, null);
+                    findings, FindingGroups.group(findings).size() > COLLAPSE_THRESHOLD, null);
             remaining -= written;
             if (written < findings.size()) {
                 truncated = true;
@@ -47,14 +47,15 @@ public final class MarkdownRenderer implements Renderer {
         }
         if (!truncated) {
             final List<Finding> preexisting = ReportSections.preexisting(report.findings());
-            final int written = section(out, null, preexisting, true,
-                    "Pre-existing problems, not caused by this change (" + preexisting.size() + ")");
+            final int written = section(out, null, preexisting, true, "Pre-existing problems, not caused by this change ("
+                    + FindingGroups.group(preexisting).size() + ")");
             remaining -= written;
             truncated = written < preexisting.size();
         }
         if (!truncated) {
             final List<Finding> ignored = ReportSections.ignored(report.findings());
-            final int written = section(out, null, ignored, true, "Ignored by configuration (" + ignored.size() + ")");
+            final int written = section(out, null, ignored, true,
+                    "Ignored by configuration (" + FindingGroups.group(ignored).size() + ")");
             remaining -= written;
         }
         if (remaining > 0) {
@@ -125,19 +126,20 @@ public final class MarkdownRenderer implements Renderer {
         if (heading != null) {
             out.append(heading).append('\n').append('\n');
         }
+        final List<FindingGroups.Group> groups = FindingGroups.group(findings);
         if (collapse) {
             out.append("<details><summary>")
-                    .append(summary != null ? escape(summary) : ReportSections.plural(findings.size(), "finding"))
+                    .append(summary != null ? escape(summary) : ReportSections.plural(groups.size(), "problem"))
                     .append("</summary>\n\n");
         }
         int written = 0;
-        for (final Finding finding : findings) {
-            final String block = finding(finding);
+        for (final FindingGroups.Group group : groups) {
+            final String block = group(group);
             if (out.length() + block.length() + FOOTER_RESERVE > limit) {
                 break;
             }
             out.append(block);
-            written++;
+            written += group.size();
         }
         if (collapse) {
             out.append("\n</details>\n");
@@ -146,45 +148,49 @@ public final class MarkdownRenderer implements Renderer {
         return written;
     }
 
-    private static String finding(Finding f) {
+    private static String group(FindingGroups.Group group) {
+        final Finding first = group.first();
         final StringBuilder out = new StringBuilder("- ");
-        out.append("**").append(f.preexisting() ? "PRE-EXISTING" : f.severity().name()).append("** `")
-                .append(f.code()).append("` `").append(f.targetMember()).append('`');
-        if (f.targetArtifact() != null) {
-            out.append(" in ").append(escape(f.targetArtifact()));
+        out.append("**").append(first.preexisting() ? "PRE-EXISTING" : first.severity().name()).append("** `")
+                .append(first.code()).append("` `").append(first.targetMember()).append('`');
+        if (first.targetArtifact() != null) {
+            out.append(" in ").append(escape(first.targetArtifact()));
         }
-        out.append("  \n  ");
-        final String location = "`" + ReportSections.location(f) + "`";
-        if (f.sourceUrl() != null) {
-            out.append('[').append(location).append("](").append(f.sourceUrl()).append(')');
-        } else {
-            out.append(location);
+        for (final Finding f : group.findings()) {
+            out.append("  \n  ");
+            final String location = "`" + ReportSections.location(f) + "`";
+            if (f.sourceUrl() != null) {
+                out.append('[').append(location).append("](").append(f.sourceUrl()).append(')');
+            } else {
+                out.append(location);
+            }
+            final String lines = ReportSections.lines(f);
+            if (!lines.isEmpty()) {
+                out.append(' ').append(lines);
+            }
+            if (f.expectedRuntimeError() != null) {
+                out.append(" - `").append(f.expectedRuntimeError()).append('`');
+            }
         }
-        final String lines = ReportSections.lines(f);
-        if (!lines.isEmpty()) {
-            out.append(' ').append(lines);
-        }
-        if (f.expectedRuntimeError() != null) {
-            out.append(" - `").append(f.expectedRuntimeError()).append('`');
-        }
-        out.append("  \n  ").append(escape(f.message()));
-        if (f.ignored()) {
-            out.append("  \n  _Ignored: ").append(escape(f.ignoreReason() == null ? "no reason given" : f.ignoreReason()))
+        out.append("  \n  ").append(escape(first.message()));
+        if (first.ignored()) {
+            out.append("  \n  _Ignored: ")
+                    .append(escape(first.ignoreReason() == null ? "no reason given" : first.ignoreReason()))
                     .append('_');
         }
         return out.append('\n').toString();
     }
 
     private static String sectionCounts(List<Finding> findings) {
-        final long errors = findings.stream().filter(f -> f.severity() == Severity.ERROR).count();
-        final long warnings = findings.stream().filter(f -> f.severity() == Severity.WARNING).count();
-        final long infos = findings.size() - errors - warnings;
+        final int errors = FindingGroups.count(findings, f -> f.severity() == Severity.ERROR);
+        final int warnings = FindingGroups.count(findings, f -> f.severity() == Severity.WARNING);
+        final int infos = FindingGroups.count(findings, f -> f.severity() == Severity.INFO);
         final StringBuilder out = new StringBuilder();
         if (errors > 0) {
-            out.append(ReportSections.plural((int) errors, "error"));
+            out.append(ReportSections.plural(errors, "error"));
         }
         if (warnings > 0) {
-            out.append(out.isEmpty() ? "" : ", ").append(ReportSections.plural((int) warnings, "warning"));
+            out.append(out.isEmpty() ? "" : ", ").append(ReportSections.plural(warnings, "warning"));
         }
         if (infos > 0) {
             out.append(out.isEmpty() ? "" : ", ").append(infos).append(" info");

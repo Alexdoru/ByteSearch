@@ -20,6 +20,7 @@ import bytesearch.metadata.MetadataLoader;
 import bytesearch.mixin.MixinRegistry;
 import bytesearch.report.Finding;
 import bytesearch.report.FindingDeduplicator;
+import bytesearch.report.FindingGroups;
 import bytesearch.report.Report;
 import bytesearch.report.Severity;
 
@@ -182,7 +183,7 @@ public final class CheckLinkageErrors {
         final boolean fromMetadata = index == null || metadata.label() != null || metadata.version() != null;
         final Report.Counts counts = new Report.Counts(
                 count(findings, Severity.ERROR), count(findings, Severity.WARNING), count(findings, Severity.INFO),
-                preexisting, unknown, (int) findings.stream().filter(Finding::ignored).count());
+                preexisting, unknown, FindingGroups.count(findings, Finding::ignored));
         final Report.IndexFile indexFile = index == null ? null : new Report.IndexFile(
                 options.index().getFileName().toString(), index.formatVersion(), index.toolVersion(), index.created());
         return new Report("bytesearch", ToolInfo.version(), "check-linkage-errors", options.all() ? "all" : "diff",
@@ -199,7 +200,7 @@ public final class CheckLinkageErrors {
     }
 
     private static int count(List<Finding> findings, Severity severity) {
-        return (int) findings.stream().filter(f -> f.severity() == severity && f.counts()).count();
+        return FindingGroups.count(findings, f -> f.severity() == severity && f.counts());
     }
 
     /** Statistics to help choose --ignore-package values: packages defined by more than one artifact. */
