@@ -184,13 +184,13 @@ class CheckLinkageTest {
     }
 
     @Test
-    void verboseLogsDuplicatePackages() throws Exception {
+    void showDuplicateLogsDuplicatePackages() throws Exception {
         final Scenario scenario = new Scenario(dir)
                 .old(OLD_API)
                 .newer(OLD_API)
                 .consumer("package shared; public class Util { }");
         Files.copy(scenario.classpathDir().resolve("consumer.jar"), scenario.classpathDir().resolve("other.jar"));
-        scenario.run(scenario.baseOptions().verbose(true).build());
+        scenario.run(scenario.baseOptions().showDuplicates(true).build());
         assertTrue(scenario.log().contains("shared/ in 2 artifacts: consumer, other"), scenario.log());
     }
 

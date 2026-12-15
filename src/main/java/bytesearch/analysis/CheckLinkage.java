@@ -46,7 +46,7 @@ public final class CheckLinkage {
 
     private final PrintStream log;
 
-    /** @param log receives warnings and --verbose output */
+    /** @param log receives warnings, timings and the --show-duplicate output */
     public CheckLinkage(PrintStream log) {
         this.log = log;
     }
@@ -96,7 +96,7 @@ public final class CheckLinkage {
                 name -> targetNames.contains(name) || index.isClasspathPackage(name));
         timings.put("index", millisSince(phase));
 
-        if (options.verbose()) {
+        if (options.showDuplicates()) {
             logDuplicatePackages(index);
         }
 
@@ -136,9 +136,7 @@ public final class CheckLinkage {
         timings.put("analysis", millisSince(phase));
         timings.put("total", millisSince(start));
 
-        if (options.verbose()) {
-            timings.forEach((name, ms) -> log.println("[timing] " + name + ": " + ms + " ms"));
-        }
+        timings.forEach((name, ms) -> log.println("[timing] " + name + ": " + ms + " ms"));
         for (final String warning : diagnostics.warnings()) {
             log.println("warning: " + warning);
         }

@@ -57,11 +57,13 @@ java -jar bytesearch-<version>-all.jar check-linkage \
 | `--show-preexisting` | | off | Also list problems that already existed with the old version (counted either way). |
 | `--show-unknown` | | off | With `--all`, also list references that couldn't be decided. |
 | `--show-ignored` | | off | Also list findings ignored by the config file in text and markdown reports (counted either way; always in JSON). |
+| `--show-duplicate` | | off | Print packages defined by several artifacts. |
 | `--format` | `text\|markdown\|json` | `text` | Output format. `--format`/`--output` pairs may be repeated to write several reports, e.g. `--format markdown --output report.md --format json --output report.json`. |
 | `--output` | `<file>` | standard output | File for the preceding `--format`. |
 | `--markdown-limit` | `<chars>` | `60000` | Maximum size of markdown reports (the default fits a GitHub comment). |
 | `--fail-on` | `error\|warning\|never` | `error` | Lowest severity that makes the exit code 1. |
-| `--verbose` | | off | Print timings and packages defined by several artifacts. |
+
+Timings per phase are always printed to standard error.
 
 Exit codes: `0` no failing findings, `1` failing findings, `2` usage or internal error.
 
@@ -163,7 +165,6 @@ java -jar bytesearch-<version>-all.jar check-linkage --index deps.bsindex --new 
 | `--config` | `<file>...` | | Config files whose `reflectionApis` are extracted into the index. |
 | `--out` | `<file>` | | Required. The index file to write. |
 | `--info-out` | `<file>` | | Also write the index file's info JSON. |
-| `--verbose` | | off | Print timings. |
 
 - The index is always built from scratch from the given jars.
 - The index holds everything the checks need from the classpath, including Mixin data, so `--mixins` works with any

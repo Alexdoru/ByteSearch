@@ -44,9 +44,6 @@ final class IndexCommand implements Callable<Integer> {
     @Option(names = "--info-out", paramLabel = "<file>", description = "Also write the index file's info JSON.")
     private Path infoOut;
 
-    @Option(names = "--verbose", description = "Print timings.")
-    private boolean verbose;
-
     @Override
     public Integer call() {
         final PrintStream log = new PrintStream(System.err, true, StandardCharsets.UTF_8);
@@ -57,9 +54,7 @@ final class IndexCommand implements Callable<Integer> {
         stdout.printf(Locale.ROOT, "Indexed %d artifacts (%d classes) into %s: %s, %.1f s%n",
                 result.summary().entries().size(), classes, out, ByteSizes.format(result.summary().fileSize()),
                 result.timingsMs().get("total") / 1000.0);
-        if (verbose) {
-            result.timingsMs().forEach((name, ms) -> stdout.println("[timing] " + name + ": " + ms + " ms"));
-        }
+        result.timingsMs().forEach((name, ms) -> stdout.println("[timing] " + name + ": " + ms + " ms"));
         stdout.flush();
         return Main.EXIT_OK;
     }

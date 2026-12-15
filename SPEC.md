@@ -82,7 +82,7 @@ integrations/gtnh/          everything GTNH-specific (Part B): scripts, workflow
 - **JDK classes:** resolved from the running JVM via the `jrt:/` file system (for `java/*`, `javax/*`, …), plus optionally a Java 8 `rt.jar` via `--jdk8-rt`.
 - **Excluded classes:** ignore library packages that artifacts embed, configurable (`--ignore-package` or the config file), empty by default. Collect statistics instead of guessing.
   - `--ignore-package <prefix>` (repeatable, internal or dotted): classes in those packages stay in the World and resolvable, but are not checked as consumers.
-  - With `--verbose`, the tool prints the packages whose classes are defined in more than one artifact (with the artifacts), so users can choose what to ignore.
+  - With `--show-duplicate`, the tool prints the packages whose classes are defined in more than one artifact (with the artifacts), so users can choose what to ignore.
 - **Multi-release jars:** only base entries are indexed; `META-INF/versions/**`, `module-info.class` and `package-info.class` are skipped.
 - `--jdk8-rt` is consulted after the running JVM's `jrt:/` classes, to fill in classes removed from newer JDKs.
 
@@ -495,7 +495,7 @@ This lists every member of the target artifact used by other artifacts (with cou
 ## A8. Performance
 - Parse jars in parallel. Keep the reference storage compact (e.g. intern strings, store references per method in arrays). A classpath of ~250 jars must fit in a 4 GB heap.
 - The index file (§A6) is the cache: CI runs using `--index` never parse classpath jars. Measure and report index file size and load time.
-- Print timings per phase with `--verbose`.
+- Always print timings per phase.
 
 ---
 

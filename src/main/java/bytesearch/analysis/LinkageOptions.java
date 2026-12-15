@@ -17,7 +17,7 @@ import java.util.List;
 public record LinkageOptions(boolean all, List<String> newJars, List<String> oldJars, List<String> classpath,
                              Path index, List<String> platform, Path metadata, List<Path> configs,
                              List<String> targets, Path jdk8Rt, List<String> ignorePackages, boolean showPreexisting,
-                             boolean showUnknown, boolean outgoing, boolean mixins, boolean verbose,
+                             boolean showUnknown, boolean outgoing, boolean mixins, boolean showDuplicates,
                              boolean skipUntouched) {
 
     public LinkageOptions {
@@ -38,7 +38,7 @@ public record LinkageOptions(boolean all, List<String> newJars, List<String> old
         return new Builder().all(all).newJars(newJars).oldJars(oldJars).classpath(classpath).index(index)
                 .platform(platform).metadata(metadata).configs(configs).targets(targets).jdk8Rt(jdk8Rt)
                 .ignorePackages(ignorePackages).showPreexisting(showPreexisting).showUnknown(showUnknown)
-                .outgoing(outgoing).mixins(mixins).verbose(verbose).skipUntouched(skipUntouched);
+                .outgoing(outgoing).mixins(mixins).showDuplicates(showDuplicates).skipUntouched(skipUntouched);
     }
 
     public static final class Builder {
@@ -58,7 +58,7 @@ public record LinkageOptions(boolean all, List<String> newJars, List<String> old
         private boolean showUnknown;
         private boolean outgoing = true;
         private boolean mixins;
-        private boolean verbose;
+        private boolean showDuplicates;
         private boolean skipUntouched = true;
 
         public Builder all(boolean value) {
@@ -136,8 +136,8 @@ public record LinkageOptions(boolean all, List<String> newJars, List<String> old
             return this;
         }
 
-        public Builder verbose(boolean value) {
-            verbose = value;
+        public Builder showDuplicates(boolean value) {
+            showDuplicates = value;
             return this;
         }
 
@@ -148,7 +148,8 @@ public record LinkageOptions(boolean all, List<String> newJars, List<String> old
 
         public LinkageOptions build() {
             return new LinkageOptions(all, newJars, oldJars, classpath, index, platform, metadata, configs, targets,
-                    jdk8Rt, ignorePackages, showPreexisting, showUnknown, outgoing, mixins, verbose, skipUntouched);
+                    jdk8Rt, ignorePackages, showPreexisting, showUnknown, outgoing, mixins, showDuplicates,
+                    skipUntouched);
         }
     }
 }

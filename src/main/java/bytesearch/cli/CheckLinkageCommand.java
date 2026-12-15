@@ -88,6 +88,9 @@ final class CheckLinkageCommand implements Callable<Integer> {
             description = "Also list findings ignored by the config file (text and markdown reports).")
     private boolean showIgnored;
 
+    @Option(names = "--show-duplicate", description = "Also list packages defined in more than one artifact.")
+    private boolean showDuplicates;
+
     @Option(names = "--no-outgoing", description = "Skip the check of references from the changed artifact into others.")
     private boolean noOutgoing;
 
@@ -101,9 +104,6 @@ final class CheckLinkageCommand implements Callable<Integer> {
     @Option(names = "--fail-on", paramLabel = "error|warning|never", defaultValue = "error",
             description = "Lowest severity that makes the exit code 1. Default: ${DEFAULT-VALUE}.")
     private FailOn failOn;
-
-    @Option(names = "--verbose", description = "Print timings and duplicate-package statistics.")
-    private boolean verbose;
 
     @Override
     public Integer call() {
@@ -124,7 +124,7 @@ final class CheckLinkageCommand implements Callable<Integer> {
                 .showUnknown(showUnknown)
                 .outgoing(!noOutgoing)
                 .mixins(mixins)
-                .verbose(verbose)
+                .showDuplicates(showDuplicates)
                 .build();
         final Report report = new CheckLinkage(log).run(options);
         final List<OutputSpec> specs = outputs.isEmpty() ? List.of(new OutputSpec()) : outputs;
