@@ -19,13 +19,19 @@ public final class MarkdownRenderer implements Renderer {
     private static final int FOOTER_RESERVE = 200;
 
     private final int limit;
+    private final boolean showIgnored;
 
     public MarkdownRenderer() {
         this(DEFAULT_LIMIT);
     }
 
     public MarkdownRenderer(int limit) {
+        this(limit, false);
+    }
+
+    public MarkdownRenderer(int limit, boolean showIgnored) {
         this.limit = limit;
+        this.showIgnored = showIgnored;
     }
 
     @Override
@@ -33,7 +39,8 @@ public final class MarkdownRenderer implements Renderer {
         final StringBuilder out = new StringBuilder();
         out.append(MARKER).append('\n');
         header(out, report);
-        int remaining = (int) report.findings().stream().filter(f -> f.counts() || f.preexisting() || f.ignored())
+        int remaining = (int) report.findings().stream()
+                .filter(f -> f.counts() || f.preexisting() || showIgnored && f.ignored())
                 .count();
         boolean truncated = false;
         for (final Map.Entry<String, List<Finding>> section : ReportSections.byArtifact(report.findings()).entrySet()) {
@@ -53,7 +60,7 @@ public final class MarkdownRenderer implements Renderer {
             remaining -= written;
             truncated = written < preexisting.size();
         }
-        if (!truncated) {
+        if (!truncated && showIgnored) {
             final List<Finding> ignored = ReportSections.ignored(report.findings());
             final int written = section(out, null, ignored, true,
                     "Ignored by configuration (" + FindingGroups.group(ignored).size() + ")");

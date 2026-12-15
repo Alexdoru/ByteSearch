@@ -56,6 +56,7 @@ java -jar bytesearch-<version>-all.jar check-linkage \
 | `--no-outgoing` | | | Skip the check of references from the changed artifact into other artifacts. |
 | `--show-preexisting` | | off | Also list problems that already existed with the old version (counted either way). |
 | `--show-unknown` | | off | With `--all`, also list references that couldn't be decided. |
+| `--show-ignored` | | off | Also list findings ignored by the config file in text and markdown reports (counted either way; always in JSON). |
 | `--format` | `text\|markdown\|json` | `text` | Output format. `--format`/`--output` pairs may be repeated to write several reports, e.g. `--format markdown --output report.md --format json --output report.json`. |
 | `--output` | `<file>` | standard output | File for the preceding `--format`. |
 | `--markdown-limit` | `<chars>` | `60000` | Maximum size of markdown reports (the default fits a GitHub comment). |

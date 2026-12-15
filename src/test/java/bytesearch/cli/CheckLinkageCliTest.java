@@ -180,7 +180,7 @@ class CheckLinkageCliTest {
                 { "ignore": [ { "target": "t/Api#other", "reason": "fix pending" } ] }
                 """);
         final Result result = cli(baseArgs(scenario, "--metadata", metadata.toString(), "--config", config.toString(),
-                "--format", "markdown").toArray(String[]::new));
+                "--show-ignored", "--format", "markdown").toArray(String[]::new));
         assertEquals(1, result.exitCode(), result.err());
         assertGolden(MARKDOWN_GOLDEN, result.out().replace("\r\n", "\n"));
     }

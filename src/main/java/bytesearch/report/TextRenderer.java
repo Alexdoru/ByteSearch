@@ -9,6 +9,16 @@ public final class TextRenderer implements Renderer {
 
     private static final String NL = System.lineSeparator();
 
+    private final boolean showIgnored;
+
+    public TextRenderer() {
+        this(false);
+    }
+
+    public TextRenderer(boolean showIgnored) {
+        this.showIgnored = showIgnored;
+    }
+
     @Override
     public String render(Report report) {
         final StringBuilder out = new StringBuilder();
@@ -49,7 +59,9 @@ public final class TextRenderer implements Renderer {
         }
         ReportSections.byArtifact(report.findings()).forEach((heading, findings) -> section(out, heading, findings));
         section(out, "Pre-existing", ReportSections.preexisting(report.findings()));
-        section(out, "Ignored", ReportSections.ignored(report.findings()));
+        if (showIgnored) {
+            section(out, "Ignored", ReportSections.ignored(report.findings()));
+        }
         return out.toString();
     }
 

@@ -93,6 +93,18 @@ class MarkdownRendererTest {
     }
 
     @Test
+    void ignoredFindingsAreListedOnlyWhenAsked() {
+        final Finding ignored = finding("a", 1, Severity.ERROR).toBuilder().ignored(true, "why").build();
+        final Report report = report(List.of(finding("a", 0, Severity.ERROR), ignored));
+        final String hidden = new MarkdownRenderer().render(report);
+        assertFalse(hidden.contains("Ignored by configuration"), hidden);
+        assertFalse(hidden.contains("more finding"), hidden);
+        final String shown = new MarkdownRenderer(MarkdownRenderer.DEFAULT_LIMIT, true).render(report);
+        assertTrue(shown.contains("<details><summary>Ignored by configuration (1)</summary>"), shown);
+        assertTrue(shown.contains("_Ignored: why_"), shown);
+    }
+
+    @Test
     void sizeIsCapped() {
         final List<Finding> findings = new ArrayList<>();
         for (int i = 0; i < 200; i++) {

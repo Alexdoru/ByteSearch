@@ -84,6 +84,10 @@ final class CheckLinkageCommand implements Callable<Integer> {
     @Option(names = "--show-unknown", description = "With --all, also list references that couldn't be decided.")
     private boolean showUnknown;
 
+    @Option(names = "--show-ignored",
+            description = "Also list findings ignored by the config file (text and markdown reports).")
+    private boolean showIgnored;
+
     @Option(names = "--no-outgoing", description = "Skip the check of references from the changed artifact into others.")
     private boolean noOutgoing;
 
@@ -125,7 +129,7 @@ final class CheckLinkageCommand implements Callable<Integer> {
         final Report report = new CheckLinkage(log).run(options);
         final List<OutputSpec> specs = outputs.isEmpty() ? List.of(new OutputSpec()) : outputs;
         for (final OutputSpec output : specs) {
-            final String rendered = output.format.renderer(markdownLimit).render(report);
+            final String rendered = output.format.renderer(markdownLimit, showIgnored).render(report);
             if (output.file == null) {
                 spec.commandLine().getOut().print(rendered);
                 spec.commandLine().getOut().flush();
@@ -153,11 +157,11 @@ final class CheckLinkageCommand implements Callable<Integer> {
         JSON,
         MARKDOWN;
 
-        Renderer renderer(int markdownLimit) {
+        Renderer renderer(int markdownLimit, boolean showIgnored) {
             return switch (this) {
-                case TEXT -> new TextRenderer();
+                case TEXT -> new TextRenderer(showIgnored);
                 case JSON -> new JsonRenderer();
-                case MARKDOWN -> new MarkdownRenderer(markdownLimit);
+                case MARKDOWN -> new MarkdownRenderer(markdownLimit, showIgnored);
             };
         }
     }
