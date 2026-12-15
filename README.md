@@ -75,17 +75,64 @@ that aren't on the classpath) are counted as unknown, and listed with `--show-un
 
 #### Config file
 
+A config file (conventionally `bytesearch.json`, e.g. at the root of the repository being checked) tunes what
+`check-linkage` reports without changing the command line. It's used to:
+
+- **acknowledge known problems** (`ignore`), so a breakage you already know about and accept doesn't fail every run,
+- **change how serious a kind of finding is** (`severity`), e.g. to make `OVERRIDE_LOST` informational in a project
+  where it's usually intentional,
+- **skip library code embedded in other jars** (`ignorePackages`), e.g. shaded copies of Guava whose references
+  aren't yours to fix,
+- **declare reflection helpers** (`reflectionApis`) for the reflection heuristics of a later milestone.
+
 ```json
 {
   "ignore": [
-    { "code": "MISSING_METHOD", "consumerArtifact": "SomeArtifact", "target": "com/example/Foo#bar*", "reason": "fix pending, see #123" }
+    { "code": "MISSING_METHOD", "consumerArtifact": "SomeArtifact", "target": "com/example/Foo#bar*", "reason": "fix pending, see #123" },
+    { "target": "com/example/internal/**", "reason": "internal API, consumers were warned" }
   ],
-  "severity": { "OVERRIDE_LOST": "INFO" },
-  "ignorePackages": ["shadow/", "com/google/"]
+  "severity": { "OVERRIDE_LOST": "INFO", "PLATFORM_UNKNOWN": "ERROR" },
+  "ignorePackages": ["shadow/", "com/google/"],
+  "reflectionApis": [
+    { "owner": "com/example/ReflectUtil", "name": "findField", "classArg": 0, "nameArgs": [1] }
+  ]
 }
 ```
 
-Ignored findings still appear in reports, marked as ignored with their reason, but never fail the run.
+Every key is optional.
+
+**`ignore`**: a list of rules. A finding is ignored when it matches every field a rule gives (a missing field matches
+anything):
+
+| Field | Matches |
+|---|---|
+| `code` | The finding code, e.g. `MISSING_METHOD` (case-insensitive; the codes are the ones shown in reports). |
+| `consumerArtifact` | The exact name of the artifact that holds the broken code: its name from the metadata file, otherwise the jar file name without extension. |
+| `target` | The finding's target (the class or member shown after the code in reports), as a pattern: `owner`, `owner#member` or `owner#member(desc)`. The owner is an internal or dotted class name in which `*` matches within one package and `**` across packages; `*` in the member or descriptor matches anything. A pattern without `#member` matches the class and all its members. Examples: `com/example/Foo`, `com.example.api.**`, `com/example/Foo#get*`, `com/example/Foo#bar(I)V`. |
+| `reason` | Not matched: shown next to the ignored finding in reports. |
+
+Ignored findings aren't hidden: reports list them in a separate "ignored by configuration" section with their reason,
+and count them separately. They never affect the exit code.
+
+**`severity`**: maps a finding code to `ERROR`, `WARNING` or `INFO`. It applies to every finding with that code,
+except pre-existing ones, and is applied before `ignore`. Combined with `--fail-on`, it decides which findings fail the
+run: lowering a code to `INFO` keeps it in the report without failing the default `--fail-on error`, and raising one to
+`ERROR` makes it fail.
+
+**`ignorePackages`**: class-name prefixes (internal or dotted) whose classes aren't checked as consumers: references
+*from* them are not reported. It adds to `--ignore-package`. The match is a plain string prefix, so end a package with
+`/` (`com/google/`, not `com/google`) to avoid also matching `com/googlex/`.
+
+**`reflectionApis`**: reflection helper methods for the reflection heuristics (M7), added to the built-in JDK list.
+`classArg` is the index of the method's `Class` argument, `nameArgs` the indexes of its member-name arguments, and an
+optional `desc` picks one overload. Entries are validated now but not used yet. When checking with `--index`, pass
+these configs to the `index` command too: facts are extracted when indexing, so a config given only to
+`check-linkage` can't add any.
+
+**Several files**: `--config` takes several files (or may be repeated), merged in order: `ignore`, `ignorePackages`
+and `reflectionApis` are concatenated, and for `severity` the later file wins. A typical setup passes an
+ecosystem-wide config first, then the repository's own. An unreadable file, an unknown code or severity, or an invalid
+pattern exits with code 2.
 
 #### Self-consistency check
 
