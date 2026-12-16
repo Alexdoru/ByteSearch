@@ -41,9 +41,9 @@ public final class MixinChecker {
             if (!world.isDefinitelyMissing(targetClass)) {
                 return new Result(problems, true, List.of());
             }
-            problems.add(new MixinProblem(FindingCode.MIXIN_TARGET_MISSING, null, targetClass,
+            problems.add(new MixinProblem(FindingCode.MIXIN_TARGET_CLASS_NOT_FOUND, null, targetClass,
                     "Mixin target class " + targetClass + " not found" + (mixin.pseudo() ? " (@Pseudo mixin)" : ""),
-                    mixin.pseudo(), key(FindingCode.MIXIN_TARGET_MISSING, null, "", targetClass),
+                    mixin.pseudo(), key(FindingCode.MIXIN_TARGET_CLASS_NOT_FOUND, null, "", targetClass),
                     mixin.pseudo() ? null : INVALID_MIXIN));
             return new Result(problems, false, List.of());
         }
@@ -62,10 +62,10 @@ public final class MixinChecker {
         }
         final String kind = shadow.field() ? "field" : "method";
         final String targetMember = target.getName() + "." + shadow.candidateNames().get(0) + " " + member.desc();
-        problems.add(new MixinProblem(FindingCode.MIXIN_SHADOW_MISSING, member, targetMember,
+        problems.add(new MixinProblem(FindingCode.MIXIN_SHADOW_TARGET_NOT_FOUND, member, targetMember,
                 "@Shadow " + kind + " " + shadow.candidateNames().get(0) + " " + member.desc() + " not found in "
                         + target.getName(),
-                false, key(FindingCode.MIXIN_SHADOW_MISSING, member, "", target.getName()), INVALID_MIXIN));
+                false, key(FindingCode.MIXIN_SHADOW_TARGET_NOT_FOUND, member, "", target.getName()), INVALID_MIXIN));
     }
 
     private void checkOverwrite(MixinInfo.Overwrite overwrite, ClassInfo target, List<MixinProblem> problems) {
@@ -78,10 +78,10 @@ public final class MixinChecker {
                 return;
             }
         }
-        problems.add(new MixinProblem(FindingCode.MIXIN_OVERWRITE_MISSING, method,
+        problems.add(new MixinProblem(FindingCode.MIXIN_OVERWRITE_TARGET_NOT_FOUND, method,
                 target.getName() + "." + method.name() + " " + method.desc(),
                 "@Overwrite target method " + method.name() + " " + method.desc() + " not found in " + target.getName(),
-                false, key(FindingCode.MIXIN_OVERWRITE_MISSING, method, "", target.getName()), INVALID_MIXIN));
+                false, key(FindingCode.MIXIN_OVERWRITE_TARGET_NOT_FOUND, method, "", target.getName()), INVALID_MIXIN));
     }
 
     private void checkAccessor(MixinInfo.Accessor accessor, ClassInfo target, List<MixinProblem> problems) {
@@ -90,9 +90,9 @@ public final class MixinChecker {
         if (problem == null) {
             return;
         }
-        problems.add(new MixinProblem(FindingCode.MIXIN_ACCESSOR_MISSING, method, target.getName(),
+        problems.add(new MixinProblem(FindingCode.MIXIN_ACCESSOR_TARGET_NOT_FOUND, method, target.getName(),
                 (accessor.invoker() ? "@Invoker " : "@Accessor ") + method.name() + method.desc() + ": " + problem,
-                false, key(FindingCode.MIXIN_ACCESSOR_MISSING, method, "", target.getName()), INVALID_ACCESSOR));
+                false, key(FindingCode.MIXIN_ACCESSOR_TARGET_NOT_FOUND, method, "", target.getName()), INVALID_ACCESSOR));
     }
 
     private String accessorProblem(MixinInfo.Accessor accessor, ClassInfo target) {
@@ -185,10 +185,10 @@ public final class MixinChecker {
         final String selectors = String.join(", ", injector.methodSelectors())
                 + (injector.targetDescs().isEmpty() ? "" : " " + injector.targetDescs());
         if (anyValidSelector && matched.isEmpty()) {
-            problems.add(new MixinProblem(FindingCode.MIXIN_SELECTOR_NO_MATCH, method, target.getName(),
+            problems.add(new MixinProblem(FindingCode.MIXIN_TARGET_METHOD_NOT_FOUND, method, target.getName(),
                     label + " selector \"" + selectors + "\" matches no method in " + target.getName()
                             + (soft ? " (require = 0)" : ""),
-                    soft, key(FindingCode.MIXIN_SELECTOR_NO_MATCH, method, selectors, target.getName()),
+                    soft, key(FindingCode.MIXIN_TARGET_METHOD_NOT_FOUND, method, selectors, target.getName()),
                     soft ? null : INVALID_INJECTION));
             return;
         }
@@ -233,10 +233,10 @@ public final class MixinChecker {
             }
         }
         final List<String> names = matched.stream().map(m -> m.name() + m.desc()).toList();
-        problems.add(new MixinProblem(FindingCode.MIXIN_AT_NO_MATCH, method, at.target(),
+        problems.add(new MixinProblem(FindingCode.MIXIN_AT_TARGET_NOT_FOUND, method, at.target(),
                 label + " " + atText + " matches no instruction in " + target.getName() + "."
                         + String.join(", ", names) + (soft ? " (require = 0)" : ""),
-                soft, key(FindingCode.MIXIN_AT_NO_MATCH, method, atText, target.getName()),
+                soft, key(FindingCode.MIXIN_AT_TARGET_NOT_FOUND, method, atText, target.getName()),
                 soft ? null : INVALID_INJECTION));
     }
 

@@ -80,7 +80,7 @@ class WholeClasspathTest {
         final List<Finding> findings = report.findings();
         single(findings, FindingCode.MISSING_METHOD, "t/Api.gone ()V");
         single(findings, FindingCode.FINAL_CLASS_EXTENDED);
-        single(findings, FindingCode.MIXIN_SELECTOR_NO_MATCH);
+        single(findings, FindingCode.MIXIN_TARGET_METHOD_NOT_FOUND);
         assertTrue(findings.stream().anyMatch(f -> f.code() == FindingCode.MISSING_CLASS
                 && f.targetMember().equals("t/Gone")), findings.toString());
         assertTrue(findings.stream().allMatch(f -> f.severity() == Severity.ERROR), findings.toString());

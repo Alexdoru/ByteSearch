@@ -71,7 +71,7 @@ class MixinTest {
                 .options(b -> b.mixins(true).targets(List.of("target")))
                 .findings();
         final List<Finding> missing = findings.stream()
-                .filter(f -> f.code() == FindingCode.MIXIN_TARGET_MISSING).toList();
+                .filter(f -> f.code() == FindingCode.MIXIN_TARGET_CLASS_NOT_FOUND).toList();
         assertEquals(2, missing.size(), findings.toString());
         final Finding error = missing.stream().filter(f -> f.consumerClass().equals("c/MachineMixin")).findFirst()
                 .orElseThrow();
@@ -98,9 +98,9 @@ class MixinTest {
                     @Shadow protected String label;
                 }
                 """).findings();
-        final Finding field = single(findings, FindingCode.MIXIN_SHADOW_MISSING, "t/Machine.energy I");
+        final Finding field = single(findings, FindingCode.MIXIN_SHADOW_TARGET_NOT_FOUND, "t/Machine.energy I");
         assertEquals("energy", field.consumerMethod().substring(0, 6));
-        single(findings, FindingCode.MIXIN_SHADOW_MISSING, "t/Machine.compute (I)I");
+        single(findings, FindingCode.MIXIN_SHADOW_TARGET_NOT_FOUND, "t/Machine.compute (I)I");
         assertEquals(2, findings.size(), findings.toString());
     }
 
@@ -118,7 +118,7 @@ class MixinTest {
                     @Shadow(prefix = "my$") abstract void my$tick();
                 }
                 """).findings();
-        final Finding finding = single(findings, FindingCode.MIXIN_SHADOW_MISSING);
+        final Finding finding = single(findings, FindingCode.MIXIN_SHADOW_TARGET_NOT_FOUND);
         assertEquals("shadow$helper()V", finding.consumerMethod());
     }
 
@@ -149,7 +149,7 @@ class MixinTest {
                 import org.spongepowered.asm.mixin.*;
                 @Mixin(t.Machine.class)
                 public abstract class MachineMixin { @Overwrite void helper() { } }
-                """).findings(), FindingCode.MIXIN_OVERWRITE_MISSING);
+                """).findings(), FindingCode.MIXIN_OVERWRITE_TARGET_NOT_FOUND);
         assertError(finding, "org.spongepowered.asm.mixin.transformer.throwables.InvalidMixinException");
     }
 
@@ -173,7 +173,7 @@ class MixinTest {
                     @Invoker static t.Machine invokeCreate() { throw new AssertionError(); }
                 }
                 """).findings();
-        assertTrue(findings.stream().allMatch(f -> f.code() == FindingCode.MIXIN_ACCESSOR_MISSING), findings.toString());
+        assertTrue(findings.stream().allMatch(f -> f.code() == FindingCode.MIXIN_ACCESSOR_TARGET_NOT_FOUND), findings.toString());
         assertEquals(4, findings.size(), findings.toString());
         final Finding label = findings.stream().filter(f -> f.consumerMethod().startsWith("fetchLabel"))
                 .findFirst().orElseThrow();
@@ -194,7 +194,7 @@ class MixinTest {
                 public class MachineMixin {
                     @Inject(method = "tick()V", at = @At("HEAD")) void onTick(CallbackInfo ci) { }
                 }
-                """).findings(), FindingCode.MIXIN_SELECTOR_NO_MATCH);
+                """).findings(), FindingCode.MIXIN_TARGET_METHOD_NOT_FOUND);
         assertError(finding, "org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException");
         assertEquals("onTick(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V",
                 finding.consumerMethod());
@@ -212,7 +212,7 @@ class MixinTest {
                 public class MachineMixin {
                     @Inject(method = "tick", at = @At("HEAD"), require = 0) void onTick(CallbackInfo ci) { }
                 }
-                """).findings(), FindingCode.MIXIN_SELECTOR_NO_MATCH);
+                """).findings(), FindingCode.MIXIN_TARGET_METHOD_NOT_FOUND);
         assertEquals(Severity.WARNING, finding.severity());
         assertNull(finding.expectedRuntimeError());
     }
@@ -228,7 +228,7 @@ class MixinTest {
                 public class MachineMixin {
                     @Inject(target = @Desc("tick"), at = @At("HEAD")) void onTick(CallbackInfo ci) { }
                 }
-                """).findings(), FindingCode.MIXIN_SELECTOR_NO_MATCH);
+                """).findings(), FindingCode.MIXIN_TARGET_METHOD_NOT_FOUND);
     }
 
     @Test
@@ -245,7 +245,7 @@ class MixinTest {
                     void beforeHelper(CallbackInfo ci) { }
                 }
                 """).findings();
-        final Finding finding = single(findings, FindingCode.MIXIN_AT_NO_MATCH);
+        final Finding finding = single(findings, FindingCode.MIXIN_AT_TARGET_NOT_FOUND);
         assertEquals("Lt/Machine;helper()V", finding.targetMember());
         assertTrue(finding.message().contains("t/Machine.tick()V"), finding.message());
         assertEquals(1, findings.size(), findings.toString());
@@ -264,7 +264,7 @@ class MixinTest {
                     @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lt/Machine;helper()V", ordinal = 1))
                     void secondHelper(CallbackInfo ci) { }
                 }
-                """).findings(), FindingCode.MIXIN_AT_NO_MATCH);
+                """).findings(), FindingCode.MIXIN_AT_TARGET_NOT_FOUND);
     }
 
     @Test
@@ -281,7 +281,7 @@ class MixinTest {
                     void beforeHelper(CallbackInfo ci) { }
                 }
                 """).findings();
-        single(findings, FindingCode.MIXIN_AT_NO_MATCH);
+        single(findings, FindingCode.MIXIN_AT_TARGET_NOT_FOUND);
         final Finding missing = single(findings, FindingCode.MISSING_METHOD, "t/Machine.helper ()V");
         assertTrue(missing.message().contains("@At(\"INVOKE\""), missing.message());
     }
@@ -307,7 +307,7 @@ class MixinTest {
                 }
                 """).findings();
         assertEquals(2, findings.size(), findings.toString());
-        assertTrue(findings.stream().allMatch(f -> f.code() == FindingCode.MIXIN_AT_NO_MATCH), findings.toString());
+        assertTrue(findings.stream().allMatch(f -> f.code() == FindingCode.MIXIN_AT_TARGET_NOT_FOUND), findings.toString());
     }
 
     @Test
@@ -376,7 +376,7 @@ class MixinTest {
                     @Inject(method = "tick", at = @At("HEAD")) void onTick(CallbackInfo ci) { }
                 }
                 """);
-        single(scenario.findings(), FindingCode.MIXIN_SELECTOR_NO_MATCH);
+        single(scenario.findings(), FindingCode.MIXIN_TARGET_METHOD_NOT_FOUND);
         assertTrue(scenario.run(scenario.baseOptions().mixins(false).build()).findings().isEmpty());
     }
 
@@ -401,7 +401,7 @@ class MixinTest {
                 .consumer("package c; public class User { }")
                 .options(b -> b.mixins(true))
                 .findings();
-        final Finding finding = single(findings, FindingCode.MIXIN_SHADOW_MISSING, "d/Engine.gear I");
+        final Finding finding = single(findings, FindingCode.MIXIN_SHADOW_TARGET_NOT_FOUND, "d/Engine.gear I");
         assertEquals("target", finding.consumerArtifact());
         assertEquals("dependency", finding.targetArtifact());
     }

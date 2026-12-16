@@ -277,7 +277,7 @@ See §A5 for extraction. For every **consumer mixin** whose target is a target-a
   - `@Slice`, `@ModifyConstant` constants, `@Local` captures: **out of scope for v1**. Note them as limitations; don't report.
 - Selector syntax to support: `name`, `name(desc)ret`, `Lowner;name(desc)ret`, `owner.name`, `<init>`, `<clinit>`, wildcards `*` and `name*`, and the regex form `/regex/`. Unparseable selectors → INFO finding, never a crash.
   - As in Mixin, `name*` (also `name+`, `name{n}`) is a quantifier meaning "every overload of `name`", not a prefix wildcard. `name:desc` selects a field; `name=/…/ desc=/…/ owner=/…/` regex parts are supported too.
-- Codes: `@Overwrite` target missing is MIXIN_OVERWRITE_MISSING; an unparseable selector is MIXIN_SELECTOR_INVALID (INFO, always reported, never failing). `expectedRuntimeError` names the Mixin exception (`InvalidMixinException`, `InvalidInjectionException`, `InvalidAccessorException`); it's empty for soft problems (`require = 0`, `@Pseudo`).
+- Codes: `@Overwrite` target missing is MIXIN_OVERWRITE_TARGET_NOT_FOUND; an unparseable selector is MIXIN_SELECTOR_INVALID (INFO, always reported, never failing). `expectedRuntimeError` names the Mixin exception (`InvalidMixinException`, `InvalidInjectionException`, `InvalidAccessorException`); it's empty for soft problems (`require = 0`, `@Pseudo`).
 - `@At` targets that point to members of the target artifact and are fully qualified (owner, name and descriptor) are resolved like references; a newly failing one is reported with the usual codes (MISSING_METHOD, …) and the `@At` in its message.
 
 With `--mixins`, mixins that the **target artifact itself** contains, applying to other artifacts, are also checked as part of the outgoing check (§A4.4): their target classes and members must exist on the classpath.
@@ -308,13 +308,13 @@ A **Finding**:
 ```
 severity      ERROR | WARNING | INFO
 code          e.g. MISSING_CLASS, MISSING_METHOD, MISSING_FIELD, STATIC_MISMATCH,
-              MIXIN_OVERWRITE_MISSING, MIXIN_SELECTOR_INVALID (§A4.5),
+              MIXIN_OVERWRITE_TARGET_NOT_FOUND, MIXIN_SELECTOR_INVALID (§A4.5),
               ITF_MISMATCH, ILLEGAL_ACCESS, FINAL_FIELD_WRITE, ABSTRACT_INSTANTIATION (`new` on an
               abstract class or interface), CLASS_INTERFACE_MISMATCH (superclass is an interface, or
               implemented interface is a class), FINAL_CLASS_EXTENDED,
               FINAL_METHOD_OVERRIDDEN, ABSTRACT_NOT_IMPLEMENTED, OVERRIDE_LOST,
-              MIXIN_TARGET_MISSING, MIXIN_SHADOW_MISSING, MIXIN_SELECTOR_NO_MATCH,
-              MIXIN_AT_NO_MATCH, MIXIN_ACCESSOR_MISSING, OUTGOING_UNRESOLVED,
+              MIXIN_TARGET_CLASS_NOT_FOUND, MIXIN_SHADOW_TARGET_NOT_FOUND, MIXIN_TARGET_METHOD_NOT_FOUND,
+              MIXIN_AT_TARGET_NOT_FOUND, MIXIN_ACCESSOR_TARGET_NOT_FOUND, OUTGOING_UNRESOLVED,
               LAMBDA_INTERFACE_MISMATCH, REFLECTION_MEMBER_MISSING, STRING_CLASS_MISSING,
               PLATFORM_UNKNOWN
 consumerArtifact, consumerVersion, consumerClass, consumerMethod, lines, sourceFile, sourceUrl
