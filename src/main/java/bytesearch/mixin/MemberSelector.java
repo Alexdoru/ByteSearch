@@ -11,7 +11,8 @@ import java.util.regex.PatternSyntaxException;
  * {@code Lowner;name(desc)ret}, {@code owner.name(desc)ret}, {@code <init>}, {@code <clinit>}, {@code *}, a
  * quantifier suffix ({@code name*}, {@code name+}, {@code name{n}}) and the regex forms {@code /regex/} and
  * {@code name=/regex/ desc=/regex/ owner=/regex/}.
- * As in Mixin, {@code name*} is a quantifier ("every overload of name"), not a prefix wildcard.
+ * As in Mixin, {@code name*} is a quantifier ("every overload of name"), not a prefix wildcard, and whitespace is
+ * ignored except in the regex forms.
  */
 public final class MemberSelector {
 
@@ -39,13 +40,14 @@ public final class MemberSelector {
 
     /** @throws IllegalArgumentException if the selector can't be parsed */
     public static MemberSelector parse(String selector) {
-        final String s = selector == null ? "" : selector.trim();
-        if (s.isEmpty()) {
+        final String trimmed = selector == null ? "" : selector.trim();
+        if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("empty selector");
         }
-        if (s.startsWith("/") || REGEX_PART.matcher(s).find()) {
-            return parseRegex(s);
+        if (trimmed.startsWith("/") || REGEX_PART.matcher(trimmed).find()) {
+            return parseRegex(trimmed);
         }
+        final String s = trimmed.replaceAll("\\s", "");
         if (s.equals("*")) {
             return new MemberSelector(s, null, null, null, null, null, null);
         }
@@ -132,7 +134,7 @@ public final class MemberSelector {
         }
         for (int i = 0; i < name.length(); i++) {
             final char c = name.charAt(i);
-            if (c == '.' || c == ';' || c == '[' || c == '/' || c == '<' || c == '>' || Character.isWhitespace(c)) {
+            if (c == '.' || c == ';' || c == '[' || c == '/' || c == '<' || c == '>') {
                 return false;
             }
         }

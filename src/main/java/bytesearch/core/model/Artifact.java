@@ -78,10 +78,13 @@ public final class Artifact {
         refmap.computeIfAbsent(mixinClass, k -> new LinkedHashMap<>()).putIfAbsent(reference, remapped);
     }
 
-    /** @return the refmap's translation of an annotation string of the mixin class, or null if there is none */
+    /**
+     * @return the refmap's translation of an annotation string of the mixin class, or null if there is none.
+     * Mixin's annotation processor writes refmap keys with all whitespace removed, so the lookup does too.
+     */
     public String remap(String mixinClass, String reference) {
         final Map<String, String> mappings = refmap.get(mixinClass);
-        return mappings == null ? null : mappings.get(reference);
+        return mappings == null ? null : mappings.get(reference.replaceAll("\\s", ""));
     }
 
     public void applyIdentity(String newName, String newVersion, String newSourceUrlTemplate,

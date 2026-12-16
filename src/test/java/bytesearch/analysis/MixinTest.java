@@ -160,6 +160,43 @@ class MixinTest {
     }
 
     @Test
+    void whitespaceInSelectorsIsIgnored() {
+        assertClean(new Scenario(dir)
+                .stub(MixinStubs.SOURCES)
+                .both(MACHINE)
+                .consumer("""
+                        package c;
+                        import org.spongepowered.asm.mixin.*;
+                        import org.spongepowered.asm.mixin.injection.*;
+                        import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+                        @Mixin(t.Machine.class)
+                        public class MachineMixin {
+                            @Inject(method = " tick ()V", at = @At(value = "FIELD", target = "t/Machine.energy : I"))
+                            void onEnergy(CallbackInfo ci) { }
+                            @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lt/Machine;helper ()V"))
+                            void beforeHelper(CallbackInfo ci) { }
+                        }
+                        """)
+                .options(b -> b.mixins(true).showPreexisting(true))
+                .run());
+    }
+
+    @Test
+    void refmapLookupsIgnoreWhitespace() {
+        assertClean(refmapScenario("""
+                package c;
+                import org.spongepowered.asm.mixin.*;
+                import org.spongepowered.asm.mixin.injection.*;
+                import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+                @Mixin(t.Machine.class)
+                public class MachineMixin {
+                    @Inject(method = " tick", at = @At(value = "INVOKE", target = "Lt/Machine; helper ()V"))
+                    void beforeHelper(CallbackInfo ci) { }
+                }
+                """).run());
+    }
+
+    @Test
     void remappedStringsAreShownInMessages() {
         final List<Finding> findings = refmapScenario("""
                 package c;

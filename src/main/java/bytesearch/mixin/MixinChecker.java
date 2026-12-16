@@ -345,7 +345,7 @@ public final class MixinChecker {
         }
 
         private static String newClass(String target) {
-            final String t = target.trim();
+            final String t = target.replaceAll("\\s", "");
             if (t.startsWith("(")) {
                 final Type returnType = Type.getMethodType(t).getReturnType();
                 if (returnType.getSort() != Type.OBJECT) {

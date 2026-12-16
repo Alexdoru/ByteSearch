@@ -51,8 +51,22 @@ class MemberSelectorTest {
     }
 
     @Test
+    void whitespaceIsIgnoredExceptInRegexForms() {
+        final MemberSelector field = MemberSelector.parse("a/B.energy : I");
+        assertEquals("a/B", field.getOwner());
+        assertEquals("energy", field.getName());
+        assertEquals("I", field.getDesc());
+        final MemberSelector method = MemberSelector.parse("La/B;heal (F)V");
+        assertEquals("a/B", method.getOwner());
+        assertEquals("heal", method.getName());
+        assertEquals("(F)V", method.getDesc());
+        assertTrue(matches("name=/^on Tick$/", "a/B", "on Tick", "()V"));
+        assertFalse(matches("name=/^on Tick$/", "a/B", "onTick", "()V"));
+    }
+
+    @Test
     void invalidSelectorsAreRejected() {
-        for (final String invalid : new String[] {"", "tick(Lbroken", "tick(I)", "na me", "/[/", "tick:Q"}) {
+        for (final String invalid : new String[] {"", "tick(Lbroken", "tick(I)", "/[/", "tick:Q"}) {
             assertThrows(IllegalArgumentException.class, () -> MemberSelector.parse(invalid), invalid);
         }
     }
