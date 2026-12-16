@@ -23,6 +23,7 @@ class CheckLinkageCliTest {
 
     private static final Path GOLDEN = Path.of("src/test/resources/golden/check-linkage.json");
     private static final Path MARKDOWN_GOLDEN = Path.of("src/test/resources/golden/check-linkage.md");
+    private static final Path TEXT_GOLDEN = Path.of("src/test/resources/golden/check-linkage.txt");
 
     @TempDir
     Path dir;
@@ -154,6 +155,19 @@ class CheckLinkageCliTest {
 
     @Test
     void markdownReportMatchesGoldenFile() throws Exception {
+        final Result result = cli(reportArgs("markdown").toArray(String[]::new));
+        assertEquals(1, result.exitCode(), result.err());
+        assertGolden(MARKDOWN_GOLDEN, result.out().replace("\r\n", "\n"));
+    }
+
+    @Test
+    void textReportMatchesGoldenFile() throws Exception {
+        final Result result = cli(reportArgs("text").toArray(String[]::new));
+        assertEquals(1, result.exitCode(), result.err());
+        assertGolden(TEXT_GOLDEN, result.out().replace("\r\n", "\n"));
+    }
+
+    private List<String> reportArgs(String format) throws Exception {
         final Scenario scenario = new Scenario(dir)
                 .old("package t; public class Api { public static void gone() { } public static void other() { } }",
                         "package t; public class Base { public void hook(int x) { } }")
@@ -179,10 +193,8 @@ class CheckLinkageCliTest {
         Files.writeString(config, """
                 { "ignore": [ { "target": "t/Api#other", "reason": "fix pending" } ] }
                 """);
-        final Result result = cli(baseArgs(scenario, "--metadata", metadata.toString(), "--config", config.toString(),
-                "--show-ignored", "--format", "markdown").toArray(String[]::new));
-        assertEquals(1, result.exitCode(), result.err());
-        assertGolden(MARKDOWN_GOLDEN, result.out().replace("\r\n", "\n"));
+        return baseArgs(scenario, "--metadata", metadata.toString(), "--config", config.toString(),
+                "--show-ignored", "--format", format);
     }
 
     private static void assertGolden(Path golden, String actual) throws Exception {

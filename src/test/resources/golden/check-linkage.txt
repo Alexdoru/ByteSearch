@@ -1,0 +1,25 @@
+ByteSearch check-linkage: FAILED - 1 error, 1 warning, 0 pre-existing, 1 ignored
+Classpath: Example classpath (2026.12)
+By code: MISSING_METHOD 1, OVERRIDE_LOST 1
+Note: no platform classes given (--platform); lookups reaching them are reported as unknown.
+Not checked (missing from the classpath): Private
+
+== Consumer 1.0 ==
+
+  ERROR MISSING_METHOD  t/Api.gone ()V in target
+      c/User.use()V line 4 (User.java)  [java.lang.NoSuchMethodError]
+        https://example.com/src/c/User.java#L4
+      Method t/Api.gone ()V not found
+
+  WARNING OVERRIDE_LOST  t/Base.hook (I)V in target
+      c/Sub.hook(I)V (Sub.java)
+        https://example.com/src/c/Sub.java
+      c/Sub.hook (I)V no longer overrides t/Base.hook (I)V
+
+== Ignored ==
+
+  ERROR MISSING_METHOD  t/Api.other ()V in target
+      c/User.use()V line 5 (User.java)  [java.lang.NoSuchMethodError]
+        https://example.com/src/c/User.java#L5
+      Method t/Api.other ()V not found
+      ignored: fix pending
