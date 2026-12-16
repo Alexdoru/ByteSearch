@@ -190,7 +190,7 @@ public final class MixinAnalysis implements Analysis {
                 .targetArtifact(targetClass != null ? FindingFactory.artifactName(targetClass) : context.targetName())
                 .targetMember(problem.targetMember())
                 .expectedRuntimeError(problem.runtimeError())
-                .message(problem.message() + " (mixin " + context.mixinRegistry().describe(info.getName()) + ")");
+                .message(problem.message());
         if (consumerArtifact != null) {
             builder.consumerArtifact(consumerArtifact);
         }
@@ -222,8 +222,7 @@ public final class MixinAnalysis implements Analysis {
                         ? context.oldWorld() : context.newWorld(), selector.getOwner()))
                 .targetMember(member)
                 .expectedRuntimeError(severity == Severity.ERROR ? MixinChecker.INVALID_INJECTION : null)
-                .message(at.atText() + " target " + what + " not found (mixin "
-                        + context.mixinRegistry().describe(info.getName()) + ")");
+                .message(at.atText() + " target " + what + " not found");
         if (consumerArtifact != null) {
             builder.consumerArtifact(consumerArtifact);
         }

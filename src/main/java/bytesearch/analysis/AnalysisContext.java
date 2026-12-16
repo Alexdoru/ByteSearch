@@ -3,7 +3,6 @@ package bytesearch.analysis;
 import bytesearch.core.model.Artifact;
 import bytesearch.core.resolve.ReferenceEvaluator;
 import bytesearch.core.world.World;
-import bytesearch.mixin.MixinRegistry;
 
 import java.util.List;
 
@@ -21,8 +20,7 @@ public record AnalysisContext(boolean wholeClasspath, World oldWorld, World newW
                               ReferenceEvaluator oldEvaluator, ReferenceEvaluator newEvaluator,
                               List<Artifact> consumers, List<Artifact> oldTarget, List<Artifact> newTarget,
                               List<String> ignoredPackages, String targetName, boolean showPreexisting,
-                              boolean showUnknown, boolean skipUntouched, boolean outgoing, boolean mixins,
-                              MixinRegistry mixinRegistry) {
+                              boolean showUnknown, boolean skipUntouched, boolean outgoing, boolean mixins) {
 
     public boolean isIgnored(String className) {
         for (final String prefix : ignoredPackages) {

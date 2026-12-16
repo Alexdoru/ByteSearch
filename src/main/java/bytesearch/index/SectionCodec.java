@@ -5,7 +5,6 @@ import bytesearch.core.model.Artifact;
 import bytesearch.core.model.ClassInfo;
 import bytesearch.core.model.FieldInfo;
 import bytesearch.core.model.MethodInfo;
-import bytesearch.core.model.MixinConfig;
 import bytesearch.core.model.StringInterner;
 
 import java.util.ArrayList;
@@ -15,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Encodes the classes and mixin configs of one artifact into a self-contained section: its own string pool, then
+ * Encodes the classes of one artifact into a self-contained section: its own string pool, then
  * the body. The pool starts with the artifact's reference pool unchanged, so the packed references are stored as is.
  */
 final class SectionCodec {
@@ -43,7 +42,7 @@ final class SectionCodec {
         return new Encoder(artifact.getPool()).encode(artifact);
     }
 
-    /** Adds the decoded classes and mixin configs to the (empty) artifact and sets its pool. */
+    /** Adds the decoded classes to the (empty) artifact and sets its pool. */
     static void decode(byte[] section, Artifact artifact) {
         new Decoder(new ByteReader(section)).decode(artifact);
     }
@@ -62,14 +61,6 @@ final class SectionCodec {
         }
 
         byte[] encode(Artifact artifact) {
-            body.writeVarInt(artifact.getMixinConfigs().size());
-            for (final MixinConfig config : artifact.getMixinConfigs()) {
-                string(config.file());
-                string(config.pkg());
-                strings(config.mixins());
-                strings(config.client());
-                strings(config.server());
-            }
             body.writeVarInt(artifact.classes().size());
             for (final ClassInfo info : artifact.classes()) {
                 encodeClass(info);
@@ -218,10 +209,6 @@ final class SectionCodec {
                 pool[i] = StringInterner.intern(in.readChars());
             }
             artifact.setPool(pool);
-            final int configCount = in.readCount();
-            for (int i = 0; i < configCount; i++) {
-                artifact.addMixinConfig(new MixinConfig(string(), string(), strings(), strings(), strings()));
-            }
             final int classCount = in.readCount();
             for (int i = 0; i < classCount; i++) {
                 artifact.addClass(decodeClass(artifact));

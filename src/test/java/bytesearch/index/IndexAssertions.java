@@ -32,7 +32,6 @@ final class IndexAssertions {
         assertEquals(expected.getVersion(), actual.getVersion(), where);
         assertEquals(expected.getSourceUrlTemplate(), actual.getSourceUrlTemplate(), where);
         assertEquals(expected.getAttributes(), actual.getAttributes(), where);
-        assertEquals(expected.getMixinConfigs(), actual.getMixinConfigs(), where);
         assertEquals(describe(expected), describe(actual), where);
         assertSameArtifacts(expected.getChildren(), actual.getChildren());
     }

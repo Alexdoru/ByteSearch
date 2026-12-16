@@ -17,7 +17,6 @@ import bytesearch.core.world.World;
 import bytesearch.index.IndexHeader;
 import bytesearch.metadata.MetadataFile;
 import bytesearch.metadata.MetadataLoader;
-import bytesearch.mixin.MixinRegistry;
 import bytesearch.report.Finding;
 import bytesearch.report.FindingDeduplicator;
 import bytesearch.report.FindingGroups;
@@ -105,14 +104,10 @@ public final class CheckLinkage {
                 config.ignorePackages().stream()).map(p -> p.replace('.', '/')).toList();
         final String targetName = options.all() ? null
                 : removed.isEmpty() ? newTops.get(0).getName() : removed.get(0).getName();
-        final List<Artifact> registryArtifacts = new ArrayList<>(classpathAll);
-        registryArtifacts.addAll(newAll);
-        registryArtifacts.addAll(oldAll);
         final AnalysisContext context = new AnalysisContext(options.all(), oldWorld, newWorld,
                 oldWorld == null ? null : new ReferenceEvaluator(oldWorld), new ReferenceEvaluator(newWorld),
                 consumers, oldAll, newAll, ignorePackages, targetName, options.showPreexisting(),
-                options.showUnknown(), options.skipUntouched(), options.outgoing(), options.mixins(),
-                new MixinRegistry(registryArtifacts));
+                options.showUnknown(), options.skipUntouched(), options.outgoing(), options.mixins());
         final List<Analysis> analyses = options.all()
                 ? List.of(new WholeClasspathReferenceAnalysis(), new HierarchyAnalysis(), new MixinAnalysis())
                 : List.of(new ReferenceDiffAnalysis(), new HierarchyAnalysis(), new OutgoingAnalysis(),

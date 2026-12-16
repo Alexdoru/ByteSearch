@@ -21,7 +21,6 @@ public final class Artifact {
     private final String sha256;
     private final Map<String, ClassInfo> classes = new LinkedHashMap<>();
     private final List<Artifact> children = new ArrayList<>();
-    private final List<MixinConfig> mixinConfigs = new ArrayList<>();
     private String[] pool = new String[0];
     private String name;
     private String version;
@@ -72,10 +71,6 @@ public final class Artifact {
         return result;
     }
 
-    public void addMixinConfig(MixinConfig config) {
-        mixinConfigs.add(config);
-    }
-
     public void applyIdentity(String newName, String newVersion, String newSourceUrlTemplate,
                               Map<String, String> newAttributes) {
         if (newName != null && !newName.isEmpty()) {
@@ -113,10 +108,6 @@ public final class Artifact {
 
     public List<Artifact> getChildren() {
         return Collections.unmodifiableList(children);
-    }
-
-    public List<MixinConfig> getMixinConfigs() {
-        return Collections.unmodifiableList(mixinConfigs);
     }
 
     public String[] getPool() {

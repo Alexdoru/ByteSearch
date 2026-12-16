@@ -381,23 +381,6 @@ class MixinTest {
     }
 
     @Test
-    void registrationFromMixinConfigIsReported() {
-        final Finding finding = single(scenario(MACHINE.replace("public void tick()", "public void update()"), """
-                package c.mixins;
-                import org.spongepowered.asm.mixin.*;
-                import org.spongepowered.asm.mixin.injection.*;
-                import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-                @Mixin(t.Machine.class)
-                public class MachineMixin {
-                    @Inject(method = "tick", at = @At("HEAD")) void onTick(CallbackInfo ci) { }
-                }
-                """).consumerResource("mixins.consumer.json", """
-                { "package": "c.mixins", "mixins": [], "client": ["MachineMixin"] }
-                """).findings(), FindingCode.MIXIN_SELECTOR_NO_MATCH);
-        assertTrue(finding.message().contains("registered in mixins.consumer.json (client)"), finding.message());
-    }
-
-    @Test
     void targetsOwnMixinsIntoOtherArtifactsArePartOfTheOutgoingCheck() {
         final String dependency = "package d; public class Engine { protected int rpm; public void run() { } }";
         final String newerDependency = "package d; public class Engine { protected int rpm; protected int gear; "

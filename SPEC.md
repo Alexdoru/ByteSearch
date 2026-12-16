@@ -400,7 +400,7 @@ public com.example.Outer$Inner                                 # the class itsel
 
 ## A5. Mixin metadata extraction
 - A mixin class is any class annotated (visible or invisible) with `Lorg/spongepowered/asm/mixin/Mixin;`. Targets come from `value` (types) and `targets` (strings, dotted or internal names, `$` for inner classes). Record `priority`, `remap` (informational).
-- Also read mixin config JSONs (`mixins.*.json`, `*.mixins.json`, or any root JSON with `"package"` and `"mixins"`/`"client"`/`"server"` arrays) to know which mixin classes are registered and in which section. Unregistered `@Mixin` classes must still be checked: many projects register mixins programmatically. Record registration status only for the report.
+- Every `@Mixin` class is checked. Mixin config JSONs aren't read: many projects register mixins programmatically, so a config says nothing reliable about whether a mixin is applied.
 - Per member: `@Shadow` (+`prefix`, `aliases`), `@Overwrite`, `@Unique`, `@Accessor`, `@Invoker`, and all injector annotations with their `method`, `target`, `at` (`value`, `target`, `opcode`, `ordinal`), `require`, `expect`, `allow`.
 - Annotation package names to recognise: `org.spongepowered.asm.mixin.*`, `org.spongepowered.asm.mixin.injection.*`, `org.spongepowered.asm.mixin.gen.*`, `com.llamalad7.mixinextras.injector.*` (including `v2` and `wrapoperation`), `com.llamalad7.mixinextras.sugar.*`. Keep the list in one place so it's easy to extend.
 
@@ -427,7 +427,6 @@ The index file is the serialized index of a World (§A3.4): every classpath arti
 - **Forge access transformer rules** (§A4.11) are always stored too, parsed, per top-level artifact (with their AT file name and line), so `--forge-at` works against any index file. Adding them bumps `formatVersion` (M4).
 - **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. (Configs given later to `check-linkage` can only use facts the index has; document this.) Until M7 implements the heuristics, no facts are extracted; the header already records the `reflectionApis` the index was built with, and M7 bumps `formatVersion`.
 - **String constants** per artifact, deduplicated, with locations (for `search --strings` and §A4.6). They're stored as the STRING_CONSTANT references of each method (so with class, method and line), and each string is stored once per artifact in its string pool.
-- **Mixin config JSON data** (§A5).
 
 ### A6.3 Format
 - Compact binary format organized as **one section per artifact**, plus the header and an artifact table of contents (offsets) so an artifact can be loaded or skipped individually. Each section has its own string pool (rather than one per file), so sections are self-contained; strings are interned across artifacts when loaded.
