@@ -27,7 +27,7 @@ public record MixinInfo(ClassInfo mixinClass, List<String> targets, boolean pseu
     }
 
     /** A @Shadow field or method. */
-    public record Shadow(MemberInfo member, boolean field, String prefix, List<String> aliases) {
+    public record Shadow(MemberInfo member, boolean field, String prefix, List<String> aliases, boolean dynamic) {
 
         /** The names to look for in the target: the member name without its prefix, then the aliases. */
         public List<String> candidateNames() {
@@ -39,11 +39,11 @@ public record MixinInfo(ClassInfo mixinClass, List<String> targets, boolean pseu
         }
     }
 
-    public record Overwrite(MethodInfo method, List<String> aliases) {
+    public record Overwrite(MethodInfo method, List<String> aliases, boolean dynamic) {
     }
 
     /** An @Accessor (invoker false) or @Invoker method; explicitName is the annotation value, or null. */
-    public record Accessor(MethodInfo method, boolean invoker, String explicitName, boolean remap) {
+    public record Accessor(MethodInfo method, boolean invoker, String explicitName, boolean remap, boolean dynamic) {
     }
 
     /**
@@ -52,7 +52,7 @@ public record MixinInfo(ClassInfo mixinClass, List<String> targets, boolean pseu
      * @param require the explicit {@code require} value, or null when not set
      */
     public record Injector(MethodInfo method, String annotation, List<String> methodSelectors, List<Desc> targetDescs,
-                           List<At> ats, Integer require, boolean remap) {
+                           List<At> ats, Integer require, boolean remap, boolean dynamic) {
     }
 
     /** An {@code @Desc} selector; owner null means the target class. */

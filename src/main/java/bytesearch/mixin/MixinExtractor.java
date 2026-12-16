@@ -43,24 +43,25 @@ public final class MixinExtractor {
         for (final FieldInfo field : info.getFields()) {
             final AnnotationInfo shadow = find(field.annotations(), MixinAnnotations.SHADOW);
             if (shadow != null) {
-                shadows.add(new MixinInfo.Shadow(field, true, prefix(shadow), strings(shadow.values().get("aliases"))));
+                shadows.add(new MixinInfo.Shadow(field, true, prefix(shadow), strings(shadow.values().get("aliases")), find(field.annotations(), MixinAnnotations.DYNAMIC) != null));
             }
         }
         for (final MethodInfo method : info.getMethods()) {
+            final boolean dynamic = find(method.annotations(), MixinAnnotations.DYNAMIC) != null;
             for (final AnnotationInfo annotation : method.annotations()) {
                 final Map<String, Object> values = annotation.values();
                 switch (annotation.desc()) {
                     case MixinAnnotations.SHADOW -> shadows.add(new MixinInfo.Shadow(method, false, prefix(annotation),
-                            strings(values.get("aliases"))));
+                            strings(values.get("aliases")), dynamic));
                     case MixinAnnotations.OVERWRITE -> overwrites.add(new MixinInfo.Overwrite(method,
-                            strings(values.get("aliases"))));
+                            strings(values.get("aliases")), dynamic));
                     case MixinAnnotations.ACCESSOR -> accessors.add(new MixinInfo.Accessor(method, false,
-                            nonEmpty(values.get("value")), remap(annotation, remap)));
+                            nonEmpty(values.get("value")), remap(annotation, remap), dynamic));
                     case MixinAnnotations.INVOKER -> accessors.add(new MixinInfo.Accessor(method, true,
-                            nonEmpty(values.get("value")), remap(annotation, remap)));
+                            nonEmpty(values.get("value")), remap(annotation, remap), dynamic));
                     default -> {
                         if (MixinAnnotations.isInjector(annotation)) {
-                            injectors.add(injector(method, annotation, remap));
+                            injectors.add(injector(method, annotation, remap, dynamic));
                         }
                     }
                 }
@@ -71,7 +72,7 @@ public final class MixinExtractor {
                 remap, shadows, overwrites, accessors, injectors);
     }
 
-    private static MixinInfo.Injector injector(MethodInfo method, AnnotationInfo annotation, boolean mixinRemap) {
+    private static MixinInfo.Injector injector(MethodInfo method, AnnotationInfo annotation, boolean mixinRemap, boolean dynamic) {
         final Map<String, Object> values = annotation.values();
         final boolean remap = remap(annotation, mixinRemap);
         final List<MixinInfo.Desc> descs = new ArrayList<>();
@@ -88,7 +89,7 @@ public final class MixinExtractor {
         }
         return new MixinInfo.Injector(method, MixinAnnotations.simpleName(annotation.desc()),
                 strings(values.get("method")), descs, ats,
-                values.get("require") instanceof Integer require ? require : null, remap);
+                values.get("require") instanceof Integer require ? require : null, remap, dynamic);
     }
 
     private static MixinInfo.Desc desc(AnnotationInfo desc) {

@@ -56,7 +56,7 @@ public final class MixinChecker {
 
     private void checkShadow(MixinInfo.Shadow shadow, ClassInfo target, List<MixinProblem> problems) {
         final MemberInfo member = shadow.member();
-        if (lookup(target, shadow.field(), shadow.candidateNames(), member.desc()) != Lookup.NOT_FOUND) {
+        if (shadow.dynamic() || lookup(target, shadow.field(), shadow.candidateNames(), member.desc()) != Lookup.NOT_FOUND) {
             return;
         }
         final String kind = shadow.field() ? "field" : "method";
@@ -68,6 +68,9 @@ public final class MixinChecker {
     }
 
     private void checkOverwrite(MixinInfo.Overwrite overwrite, ClassInfo target, List<MixinProblem> problems) {
+        if (overwrite.dynamic()) {
+            return;
+        }
         final MethodInfo method = overwrite.method();
         final List<String> names = new ArrayList<>();
         names.add(method.name());
@@ -85,6 +88,9 @@ public final class MixinChecker {
 
     private void checkAccessor(MixinInfo mixin, MixinInfo.Accessor accessor, ClassInfo target,
                                List<MixinProblem> problems) {
+        if (accessor.dynamic()) {
+            return;
+        }
         final MethodInfo method = accessor.method();
         final List<String> rawNames = accessor.explicitName() != null
                 ? List.of(accessor.explicitName())
@@ -206,7 +212,7 @@ public final class MixinChecker {
         }
         final String descs = injector.targetDescs().isEmpty() ? "" : " " + injector.targetDescs();
         final String selectors = String.join(", ", injector.methodSelectors()) + descs;
-        if (anyValidSelector && matched.isEmpty()) {
+        if (anyValidSelector && matched.isEmpty() && !injector.dynamic()) {
             problems.add(new MixinProblem(FindingCode.MIXIN_TARGET_METHOD_NOT_FOUND, method, target.getName(),
                     label + " selector " + String.join(", ", described) + descs + " matches no method in "
                             + target.getName() + (soft ? " (require = 0)" : ""),
@@ -238,7 +244,7 @@ public final class MixinChecker {
             problems.add(invalid(method, label + " " + atText, atTarget, e.getMessage(), target));
             return;
         }
-        if (matched.isEmpty()) {
+        if (matched.isEmpty() || injector.dynamic()) {
             return;
         }
         for (final MethodInfo candidate : matched) {

@@ -27,6 +27,15 @@ public final class MixinStubs {
             """
             package org.spongepowered.asm.mixin;
             import java.lang.annotation.*;
+            @Retention(RetentionPolicy.CLASS) @Target({ElementType.METHOD, ElementType.FIELD})
+            public @interface Dynamic {
+                String value() default "";
+                Class<?> mixin() default void.class;
+            }
+            """,
+            """
+            package org.spongepowered.asm.mixin;
+            import java.lang.annotation.*;
             @Retention(RetentionPolicy.CLASS)
             public @interface Shadow {
                 String prefix() default "shadow$";

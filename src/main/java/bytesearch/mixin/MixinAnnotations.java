@@ -13,6 +13,7 @@ public final class MixinAnnotations {
     public static final String SHADOW = "Lorg/spongepowered/asm/mixin/Shadow;";
     public static final String OVERWRITE = "Lorg/spongepowered/asm/mixin/Overwrite;";
     public static final String UNIQUE = "Lorg/spongepowered/asm/mixin/Unique;";
+    public static final String DYNAMIC = "Lorg/spongepowered/asm/mixin/Dynamic;";
     public static final String ACCESSOR = "Lorg/spongepowered/asm/mixin/gen/Accessor;";
     public static final String INVOKER = "Lorg/spongepowered/asm/mixin/gen/Invoker;";
 

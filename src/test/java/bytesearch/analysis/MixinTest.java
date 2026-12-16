@@ -473,6 +473,57 @@ class MixinTest {
     }
 
     @Test
+    void dynamicMembersHaveNoTargetNotFoundFindings() {
+        assertClean(new Scenario(dir)
+                .stub(MixinStubs.SOURCES)
+                .old(MACHINE)
+                .newer(MACHINE.replace("helper();\n        helper();\n", "").replace("private int energy;", "")
+                        .replace("energy = energy + 1;", ""))
+                .consumer("""
+                        package c;
+                        import org.spongepowered.asm.mixin.*;
+                        import org.spongepowered.asm.mixin.injection.*;
+                        import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+                        @Mixin(t.Machine.class)
+                        public abstract class MachineMixin {
+                            @Dynamic("added by another mixin") @Shadow private int energy;
+                            @Dynamic @Shadow abstract void added();
+                            @Dynamic @Overwrite void addedToo() { }
+                            @Dynamic @Inject(method = "addedAtRuntime", at = @At("HEAD"))
+                            void onAdded(CallbackInfo ci) { }
+                            @Dynamic @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lt/Machine;helper()V"))
+                            void beforeHelper(CallbackInfo ci) { }
+                        }
+                        """, """
+                        package c;
+                        import org.spongepowered.asm.mixin.*;
+                        import org.spongepowered.asm.mixin.gen.*;
+                        @Mixin(t.Machine.class)
+                        public interface MachineAccessor {
+                            @Dynamic @Accessor int getEnergy();
+                            @Dynamic @Invoker void callAdded();
+                        }
+                        """)
+                .options(b -> b.mixins(true).showPreexisting(true))
+                .run());
+    }
+
+    @Test
+    void dynamicInjectorsStillReportInvalidSelectors() {
+        final List<Finding> findings = scenario(MACHINE, """
+                package c;
+                import org.spongepowered.asm.mixin.*;
+                import org.spongepowered.asm.mixin.injection.*;
+                import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+                @Mixin(t.Machine.class)
+                public class MachineMixin {
+                    @Dynamic @Inject(method = "tick(Lbroken", at = @At("HEAD")) void onTick(CallbackInfo ci) { }
+                }
+                """).options(b -> b.mixins(true).targets(List.of("target"))).run().findings();
+        single(findings, FindingCode.MIXIN_SELECTOR_INVALID);
+    }
+
+    @Test
     void invalidSelectorIsAnInfoFinding() {
         final List<Finding> findings = scenario(MACHINE, """
                 package c;
