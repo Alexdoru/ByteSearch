@@ -40,6 +40,31 @@ class MixinTest {
             }
             """;
 
+    /** Machine as shipped: obfuscated member names, which mixins reach through the refmap. */
+    private static final String OBFUSCATED_MACHINE = """
+            package t;
+            public class Machine {
+                private int field_1_a;
+                public void func_2_a() { func_3_a(); }
+                void func_3_a() { }
+                public void keep() { }
+            }
+            """;
+
+    private static final String REFMAP = """
+            {
+              "mappings": {
+                "c/MachineMixin": {
+                  "tick": "Lt/Machine;func_2_a()V",
+                  "Lt/Machine;helper()V": "Lt/Machine;func_3_a()V",
+                  "Lt/Machine;renamed()V": "Lt/Machine;func_9_z()V"
+                },
+                "c/MachineAccessor": { "energy": "field_1_a:I" }
+              },
+              "data": { "searge": { "c/MachineMixin": { "keep": "Lt/Machine;func_8_y()V" } } }
+            }
+            """;
+
     @TempDir
     Path dir;
 
@@ -50,6 +75,107 @@ class MixinTest {
                 .newer(newMachine)
                 .consumer(mixins)
                 .options(b -> b.mixins(true));
+    }
+
+    /** OLD and NEW are both the obfuscated Machine, so any problem found is pre-existing (and listed). */
+    private Scenario refmapScenario(String... mixins) {
+        return new Scenario(dir)
+                .stub(MixinStubs.SOURCES)
+                .both(OBFUSCATED_MACHINE)
+                .consumer(mixins)
+                .consumerResource("mixins.consumer.refmap.json", REFMAP)
+                .options(b -> b.mixins(true).showPreexisting(true));
+    }
+
+    @Test
+    void refmapRemapsSelectorsAtTargetsAndAccessors() {
+        assertClean(refmapScenario("""
+                package c;
+                import org.spongepowered.asm.mixin.*;
+                import org.spongepowered.asm.mixin.injection.*;
+                import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+                @Mixin(t.Machine.class)
+                public class MachineMixin {
+                    @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lt/Machine;helper()V"))
+                    void beforeHelper(CallbackInfo ci) { }
+                    @Inject(method = "keep", at = @At("HEAD")) void onKeep(CallbackInfo ci) { }
+                }
+                """, """
+                package c;
+                import org.spongepowered.asm.mixin.*;
+                import org.spongepowered.asm.mixin.gen.*;
+                @Mixin(t.Machine.class)
+                public interface MachineAccessor {
+                    @Accessor int getEnergy();
+                    @Accessor("energy") void setEnergy(int value);
+                }
+                """).run());
+    }
+
+    @Test
+    void mixinRemapFalseIgnoresTheRefmap() {
+        final Finding finding = single(refmapScenario("""
+                package c;
+                import org.spongepowered.asm.mixin.*;
+                import org.spongepowered.asm.mixin.injection.*;
+                import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+                @Mixin(value = t.Machine.class, remap = false)
+                public class MachineMixin {
+                    @Inject(method = "tick", at = @At("HEAD")) void onTick(CallbackInfo ci) { }
+                }
+                """).run().findings(), FindingCode.MIXIN_TARGET_METHOD_NOT_FOUND);
+        assertTrue(finding.preexisting());
+        assertTrue(finding.message().contains("selector \"tick\" matches no method"), finding.message());
+    }
+
+    @Test
+    void explicitRemapOnAnInjectorOverridesTheMixin() {
+        assertClean(refmapScenario("""
+                package c;
+                import org.spongepowered.asm.mixin.*;
+                import org.spongepowered.asm.mixin.injection.*;
+                import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+                @Mixin(value = t.Machine.class, remap = false)
+                public class MachineMixin {
+                    @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lt/Machine;helper()V"), remap = true)
+                    void beforeHelper(CallbackInfo ci) { }
+                }
+                """).run());
+    }
+
+    @Test
+    void atRemapFalseKeepsTheRawTarget() {
+        final Finding finding = single(refmapScenario("""
+                package c;
+                import org.spongepowered.asm.mixin.*;
+                import org.spongepowered.asm.mixin.injection.*;
+                import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+                @Mixin(t.Machine.class)
+                public class MachineMixin {
+                    @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lt/Machine;helper()V", remap = false))
+                    void beforeHelper(CallbackInfo ci) { }
+                }
+                """).run().findings(), FindingCode.MIXIN_AT_TARGET_NOT_FOUND, "Lt/Machine;helper()V");
+        assertTrue(finding.preexisting());
+    }
+
+    @Test
+    void remappedStringsAreShownInMessages() {
+        final List<Finding> findings = refmapScenario("""
+                package c;
+                import org.spongepowered.asm.mixin.*;
+                import org.spongepowered.asm.mixin.injection.*;
+                import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+                @Mixin(t.Machine.class)
+                public class MachineMixin {
+                    @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lt/Machine;renamed()V"))
+                    void beforeRenamed(CallbackInfo ci) { }
+                }
+                """).run().findings();
+        final Finding finding = single(findings, FindingCode.MIXIN_AT_TARGET_NOT_FOUND, "Lt/Machine;func_9_z()V");
+        assertTrue(finding.message()
+                        .contains("target = \"Lt/Machine;renamed()V\" (remapped to \"Lt/Machine;func_9_z()V\")"),
+                finding.message());
     }
 
     @Test

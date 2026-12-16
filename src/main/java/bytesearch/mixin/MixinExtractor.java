@@ -23,6 +23,7 @@ public final class MixinExtractor {
         if (mixin == null) {
             return null;
         }
+        final boolean remap = remap(mixin, true);
         final List<String> targets = new ArrayList<>();
         for (final Object value : list(mixin.values().get("value"))) {
             if (value instanceof AnnotationInfo.TypeValue type && type.desc().startsWith("L")) {
@@ -31,7 +32,8 @@ public final class MixinExtractor {
         }
         for (final Object value : list(mixin.values().get("targets"))) {
             if (value instanceof String name && !name.isBlank()) {
-                targets.add(name.trim().replace('.', '/'));
+                final String mapped = remap ? info.getArtifact().remap(info.getName(), name) : null;
+                targets.add((mapped == null ? name : mapped).trim().replace('.', '/'));
             }
         }
         final List<MixinInfo.Shadow> shadows = new ArrayList<>();
@@ -53,12 +55,12 @@ public final class MixinExtractor {
                     case MixinAnnotations.OVERWRITE -> overwrites.add(new MixinInfo.Overwrite(method,
                             strings(values.get("aliases"))));
                     case MixinAnnotations.ACCESSOR -> accessors.add(new MixinInfo.Accessor(method, false,
-                            nonEmpty(values.get("value"))));
+                            nonEmpty(values.get("value")), remap(annotation, remap)));
                     case MixinAnnotations.INVOKER -> accessors.add(new MixinInfo.Accessor(method, true,
-                            nonEmpty(values.get("value"))));
+                            nonEmpty(values.get("value")), remap(annotation, remap)));
                     default -> {
                         if (MixinAnnotations.isInjector(annotation)) {
-                            injectors.add(injector(method, annotation));
+                            injectors.add(injector(method, annotation, remap));
                         }
                     }
                 }
@@ -66,12 +68,12 @@ public final class MixinExtractor {
         }
         return new MixinInfo(info, targets, find(info.getAnnotations(), MixinAnnotations.PSEUDO) != null,
                 mixin.values().get("priority") instanceof Integer priority ? priority : null,
-                mixin.values().get("remap") instanceof Boolean remap ? remap : null,
-                shadows, overwrites, accessors, injectors);
+                remap, shadows, overwrites, accessors, injectors);
     }
 
-    private static MixinInfo.Injector injector(MethodInfo method, AnnotationInfo annotation) {
+    private static MixinInfo.Injector injector(MethodInfo method, AnnotationInfo annotation, boolean mixinRemap) {
         final Map<String, Object> values = annotation.values();
+        final boolean remap = remap(annotation, mixinRemap);
         final List<MixinInfo.Desc> descs = new ArrayList<>();
         for (final Object value : list(values.get("target"))) {
             if (value instanceof AnnotationInfo desc) {
@@ -81,12 +83,12 @@ public final class MixinExtractor {
         final List<MixinInfo.At> ats = new ArrayList<>();
         for (final Object value : list(values.get("at"))) {
             if (value instanceof AnnotationInfo at) {
-                ats.add(at(at));
+                ats.add(at(at, remap));
             }
         }
         return new MixinInfo.Injector(method, MixinAnnotations.simpleName(annotation.desc()),
                 strings(values.get("method")), descs, ats,
-                values.get("require") instanceof Integer require ? require : null);
+                values.get("require") instanceof Integer require ? require : null, remap);
     }
 
     private static MixinInfo.Desc desc(AnnotationInfo desc) {
@@ -104,13 +106,19 @@ public final class MixinExtractor {
         return new MixinInfo.Desc(owner, String.valueOf(values.get("value")), descriptor.toString());
     }
 
-    private static MixinInfo.At at(AnnotationInfo at) {
+    private static MixinInfo.At at(AnnotationInfo at, boolean injectorRemap) {
         final Map<String, Object> values = at.values();
         return new MixinInfo.At(
                 values.get("value") instanceof String value ? value : "",
                 values.get("target") instanceof String target ? target : "",
                 values.get("opcode") instanceof Integer opcode ? opcode : -1,
-                values.get("ordinal") instanceof Integer ordinal ? ordinal : -1);
+                values.get("ordinal") instanceof Integer ordinal ? ordinal : -1,
+                remap(at, injectorRemap));
+    }
+
+    /** An explicit {@code remap} wins; otherwise the enclosing annotation's setting applies. */
+    private static boolean remap(AnnotationInfo annotation, boolean inherited) {
+        return annotation.values().get("remap") instanceof Boolean remap ? remap : inherited;
     }
 
     private static String prefix(AnnotationInfo shadow) {

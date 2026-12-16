@@ -55,6 +55,8 @@ public final class ArtifactLoader {
                     if (isIndexedClassEntry(entryName)) {
                         parseClass(zip.readAllBytes(), artifact, pool, origin + "!/" + entryName);
                     }
+                } else if (RefmapReader.isCandidate(entryName)) {
+                    RefmapReader.read(entryName, zip.readAllBytes(), artifact, diagnostics);
                 } else if (entryName.endsWith(".jar")) {
                     final String innerName = entryName.substring(entryName.lastIndexOf('/') + 1);
                     load(zip.readAllBytes(), path, innerName, origin + "!/" + entryName, artifact);

@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Encodes the classes of one artifact into a self-contained section: its own string pool, then
+ * Encodes the refmap and classes of one artifact into a self-contained section: its own string pool, then
  * the body. The pool starts with the artifact's reference pool unchanged, so the packed references are stored as is.
  */
 final class SectionCodec {
@@ -42,7 +42,7 @@ final class SectionCodec {
         return new Encoder(artifact.getPool()).encode(artifact);
     }
 
-    /** Adds the decoded classes to the (empty) artifact and sets its pool. */
+    /** Adds the decoded refmap and classes to the (empty) artifact and sets its pool. */
     static void decode(byte[] section, Artifact artifact) {
         new Decoder(new ByteReader(section)).decode(artifact);
     }
@@ -61,6 +61,15 @@ final class SectionCodec {
         }
 
         byte[] encode(Artifact artifact) {
+            body.writeVarInt(artifact.getRefmap().size());
+            for (final Map.Entry<String, Map<String, String>> mixin : artifact.getRefmap().entrySet()) {
+                string(mixin.getKey());
+                body.writeVarInt(mixin.getValue().size());
+                for (final Map.Entry<String, String> entry : mixin.getValue().entrySet()) {
+                    string(entry.getKey());
+                    string(entry.getValue());
+                }
+            }
             body.writeVarInt(artifact.classes().size());
             for (final ClassInfo info : artifact.classes()) {
                 encodeClass(info);
@@ -209,6 +218,14 @@ final class SectionCodec {
                 pool[i] = StringInterner.intern(in.readChars());
             }
             artifact.setPool(pool);
+            final int refmapClassCount = in.readCount();
+            for (int i = 0; i < refmapClassCount; i++) {
+                final String mixinClass = string();
+                final int entryCount = in.readCount();
+                for (int j = 0; j < entryCount; j++) {
+                    artifact.addRefmapEntry(mixinClass, string(), string());
+                }
+            }
             final int classCount = in.readCount();
             for (int i = 0; i < classCount; i++) {
                 artifact.addClass(decodeClass(artifact));

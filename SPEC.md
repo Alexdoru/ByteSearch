@@ -264,7 +264,7 @@ This catches a PR that compiles against a newer development version of a depende
 ### A4.5 Mixin checks (opt-in: `--mixins`)
 These checks run **only when `--mixins` is given**. Without it, mixin classes are still indexed (and still checked as ordinary bytecode, e.g. their method calls), but their annotations are not evaluated and no `MIXIN_*` findings are produced.
 
-See §A5 for extraction. For every **consumer mixin** whose target is a target-artifact class, compare OLD vs NEW and report newly broken items:
+See §A5 for extraction. Annotation strings are checked after refmap remapping (§A5), so mixins in obfuscated jars are compared against the names actually in the bytecode. For every **consumer mixin** whose target is a target-artifact class, compare OLD vs NEW and report newly broken items:
 - Target class missing → **ERROR**, or **WARNING** if the mixin is `@Pseudo`.
 - `@Shadow` field/method not found in the target class (apply the `prefix`, default `shadow$`, and `aliases`) → **ERROR**. The lookup also searches the target's superclasses (and superinterfaces for methods), so a member moved up the hierarchy isn't reported; the same applies to `@Accessor`/`@Invoker`. `@Overwrite` and injector selectors only consider methods declared in the target class.
 - `@Overwrite` target method missing → **ERROR**.
@@ -398,9 +398,14 @@ public com.example.Outer$Inner                                 # the class itsel
 ---
 
 ## A5. Mixin metadata extraction
-- A mixin class is any class annotated (visible or invisible) with `Lorg/spongepowered/asm/mixin/Mixin;`. Targets come from `value` (types) and `targets` (strings, dotted or internal names, `$` for inner classes). Record `priority`, `remap` (informational).
+- A mixin class is any class annotated (visible or invisible) with `Lorg/spongepowered/asm/mixin/Mixin;`. Targets come from `value` (types) and `targets` (strings, dotted or internal names, `$` for inner classes). Record `priority` (informational) and `remap` (see refmaps below).
 - Every `@Mixin` class is checked. Mixin config JSONs aren't read: many projects register mixins programmatically, so a config says nothing reliable about whether a mixin is applied.
-- Per member: `@Shadow` (+`prefix`, `aliases`), `@Overwrite`, `@Unique`, `@Accessor`, `@Invoker`, and all injector annotations with their `method`, `target`, `at` (`value`, `target`, `opcode`, `ordinal`), `require`, `expect`, `allow`.
+- Per member: `@Shadow` (+`prefix`, `aliases`), `@Overwrite`, `@Unique`, `@Accessor`, `@Invoker`, and all injector annotations with their `method`, `target`, `at` (`value`, `target`, `opcode`, `ordinal`, `remap`), `require`, `expect`, `allow`, `remap`.
+- **Refmaps.** Mixin annotations are written with development names; a jar shipped with obfuscated names (e.g. reobfuscated mods) carries a refmap that Mixin uses at runtime to translate them. Read every jar entry whose name ends in `refmap.json` (`mixins.x.refmap.json`, Fabric's `x-refmap.json`): its top-level `"mappings"` object maps a mixin class (internal name) to annotation string → remapped string. A refmap applies to the mixin classes of the jar (nested jar) it's in; when several map the same string, the first one wins. Unreadable refmaps produce a warning.
+  - Effective `remap`: `@Mixin.remap` (default `true`); an injector, `@Accessor` or `@Invoker` without an explicit `remap` inherits the `@Mixin`'s, and an `@At` without one inherits its injector's. An explicit `remap` always wins, so `@Mixin(remap = false)` with `@Inject(remap = true)` is remapped.
+  - When `remap` is in effect, these strings are looked up in the refmap and checked in their remapped form, falling back to the string as written when there's no entry: `@Mixin(targets)` strings, injector `method` selectors, `@At.target`, and `@Accessor`/`@Invoker` target names (the explicit value or each name derived from the method name; the remapped value is a member selector such as `field_1_a:I`, of which only the name is used). Reports show both forms (`"tick" (remapped to "…")`).
+  - Not remapped: `@Shadow` and `@Overwrite` members, which the obfuscation step renames in the mixin's own bytecode, so their names already match.
+  - **Limitations (v1):** refmap `"data"` contexts (per-environment mappings) are ignored, only `"mappings"` is used; `@Desc` selectors aren't remapped.
 - Annotation package names to recognise: `org.spongepowered.asm.mixin.*`, `org.spongepowered.asm.mixin.injection.*`, `org.spongepowered.asm.mixin.gen.*`, `com.llamalad7.mixinextras.injector.*` (including `v2` and `wrapoperation`), `com.llamalad7.mixinextras.sugar.*`. Keep the list in one place so it's easy to extend.
 
 ---
@@ -423,6 +428,7 @@ The index file is the serialized index of a World (§A3.4): every classpath arti
 - **Members:** fields and methods with name, descriptor and access flags; the method annotations analyses use (Mixin/MixinExtras annotations with all their attributes, §A5).
 - **References** per method: kind, owner, name, desc, opcode, `itf` flag, line numbers. That's also enough to evaluate `@At(INVOKE/FIELD/NEW)` against classpath method bodies for the outgoing mixin check, since `@At` matching only needs those instructions. Method bodies themselves aren't stored.
 - **Mixin data and reflection facts are always stored**, even though their checks are opt-in, so `--mixins`/`--reflection` work against any index file.
+- **Mixin refmap mappings** per artifact (§A5): mixin class → annotation string → remapped string.
 - **Forge access transformer rules** (§A4.11) are always stored too, parsed, per top-level artifact (with their AT file name and line), so `--forge-at` works against any index file. Adding them bumps `formatVersion` (M4).
 - **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. (Configs given later to `check-linkage` can only use facts the index has; document this.) Until M7 implements the heuristics, no facts are extracted; the header already records the `reflectionApis` the index was built with, and M7 bumps `formatVersion`.
 - **String constants** per artifact, deduplicated, with locations (for `search --strings` and §A4.6). They're stored as the STRING_CONSTANT references of each method (so with class, method and line), and each string is stored once per artifact in its string pool.

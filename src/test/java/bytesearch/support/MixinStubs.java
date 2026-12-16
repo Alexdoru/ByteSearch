@@ -50,13 +50,13 @@ public final class MixinStubs {
             package org.spongepowered.asm.mixin.gen;
             import java.lang.annotation.*;
             @Retention(RetentionPolicy.CLASS)
-            public @interface Accessor { String value() default ""; }
+            public @interface Accessor { String value() default ""; boolean remap() default true; }
             """,
             """
             package org.spongepowered.asm.mixin.gen;
             import java.lang.annotation.*;
             @Retention(RetentionPolicy.CLASS)
-            public @interface Invoker { String value() default ""; }
+            public @interface Invoker { String value() default ""; boolean remap() default true; }
             """,
             """
             package org.spongepowered.asm.mixin.injection;
@@ -67,6 +67,7 @@ public final class MixinStubs {
                 String target() default "";
                 int opcode() default -1;
                 int ordinal() default -1;
+                boolean remap() default true;
             }
             """,
             """
@@ -89,6 +90,7 @@ public final class MixinStubs {
                 Desc[] target() default {};
                 At[] at();
                 int require() default -1;
+                boolean remap() default true;
                 boolean cancellable() default false;
             }
             """,
@@ -100,6 +102,7 @@ public final class MixinStubs {
                 String[] method() default {};
                 At at();
                 int require() default -1;
+                boolean remap() default true;
             }
             """,
             """
@@ -115,6 +118,7 @@ public final class MixinStubs {
                 String[] method() default {};
                 At[] at();
                 int require() default -1;
+                boolean remap() default true;
             }
             """,
             """

@@ -49,8 +49,8 @@ public final class MixinChecker {
         }
         mixin.shadows().forEach(shadow -> checkShadow(shadow, target, problems));
         mixin.overwrites().forEach(overwrite -> checkOverwrite(overwrite, target, problems));
-        mixin.accessors().forEach(accessor -> checkAccessor(accessor, target, problems));
-        mixin.injectors().forEach(injector -> checkInjector(injector, target, problems));
+        mixin.accessors().forEach(accessor -> checkAccessor(mixin, accessor, target, problems));
+        mixin.injectors().forEach(injector -> checkInjector(mixin, injector, target, problems));
         return new Result(problems, false);
     }
 
@@ -83,22 +83,43 @@ public final class MixinChecker {
                 false, key(FindingCode.MIXIN_OVERWRITE_TARGET_NOT_FOUND, method, "", target.getName()), INVALID_MIXIN));
     }
 
-    private void checkAccessor(MixinInfo.Accessor accessor, ClassInfo target, List<MixinProblem> problems) {
+    private void checkAccessor(MixinInfo mixin, MixinInfo.Accessor accessor, ClassInfo target,
+                               List<MixinProblem> problems) {
         final MethodInfo method = accessor.method();
-        final String problem = accessor.invoker() ? invokerProblem(accessor, target) : accessorProblem(accessor, target);
+        final List<String> rawNames = accessor.explicitName() != null
+                ? List.of(accessor.explicitName())
+                : inflect(method.name(), accessor.invoker() ? List.of("call", "invoke") : List.of("get", "is", "set"));
+        final List<String> names = rawNames.stream()
+                .map(name -> {
+                    final String mapped = mixin.remap(name, accessor.remap());
+                    return mapped.equals(name) ? name : memberName(mapped);
+                })
+                .toList();
+        final String problem = accessor.invoker()
+                ? invokerProblem(accessor, names, target)
+                : accessorProblem(accessor, names, target);
         if (problem == null) {
             return;
         }
         problems.add(new MixinProblem(FindingCode.MIXIN_ACCESSOR_TARGET_NOT_FOUND, method, target.getName(),
-                (accessor.invoker() ? "@Invoker " : "@Accessor ") + method.name() + method.desc() + ": " + problem,
-                false, key(FindingCode.MIXIN_ACCESSOR_TARGET_NOT_FOUND, method, "", target.getName()), INVALID_ACCESSOR));
+                (accessor.invoker() ? "@Invoker " : "@Accessor ") + method.name() + method.desc() + ": " + problem
+                        + (names.equals(rawNames) ? "" : " (remapped from " + String.join(" / ", rawNames) + ")"),
+                false, key(FindingCode.MIXIN_ACCESSOR_TARGET_NOT_FOUND, method, "", target.getName()),
+                INVALID_ACCESSOR));
     }
 
-    private String accessorProblem(MixinInfo.Accessor accessor, ClassInfo target) {
+    /** Refmap entries for accessors are member selectors such as {@code field_1_a:I}; only the name is needed. */
+    private static String memberName(String reference) {
+        try {
+            final String name = MemberSelector.parse(reference).getName();
+            return name != null ? name : reference;
+        } catch (IllegalArgumentException e) {
+            return reference;
+        }
+    }
+
+    private String accessorProblem(MixinInfo.Accessor accessor, List<String> names, ClassInfo target) {
         final MethodInfo method = accessor.method();
-        final List<String> names = accessor.explicitName() != null
-                ? List.of(accessor.explicitName())
-                : inflect(method.name(), List.of("get", "is", "set"));
         final Type type = Type.getMethodType(method.desc());
         final String fieldDesc;
         if (type.getArgumentTypes().length == 0) {
@@ -119,7 +140,7 @@ public final class MixinChecker {
         return "field " + String.join(" / ", names) + " not found in " + target.getName();
     }
 
-    private String invokerProblem(MixinInfo.Accessor accessor, ClassInfo target) {
+    private String invokerProblem(MixinInfo.Accessor accessor, List<String> names, ClassInfo target) {
         final MethodInfo method = accessor.method();
         final String explicit = accessor.explicitName();
         final boolean constructor = "<init>".equals(explicit)
@@ -129,7 +150,6 @@ public final class MixinChecker {
             return target.findMethod("<init>", ctorDesc) != null ? null
                     : "constructor " + target.getName() + ".<init> " + ctorDesc + " not found";
         }
-        final List<String> names = explicit != null ? List.of(explicit) : inflect(method.name(), List.of("call", "invoke"));
         if (lookup(target, false, names, method.desc()) != Lookup.NOT_FOUND) {
             return null;
         }
@@ -149,13 +169,17 @@ public final class MixinChecker {
         return List.of(accessorName);
     }
 
-    private void checkInjector(MixinInfo.Injector injector, ClassInfo target, List<MixinProblem> problems) {
+    private void checkInjector(MixinInfo mixin, MixinInfo.Injector injector, ClassInfo target,
+                               List<MixinProblem> problems) {
         final MethodInfo method = injector.method();
         final boolean soft = injector.require() != null && injector.require() == 0;
         final String label = "@" + injector.annotation();
         final Set<MethodInfo> matched = new LinkedHashSet<>();
+        final List<String> described = new ArrayList<>();
         boolean anyValidSelector = false;
-        for (final String text : injector.methodSelectors()) {
+        for (final String raw : injector.methodSelectors()) {
+            final String text = mixin.remap(raw, injector.remap());
+            described.add(describe(raw, text));
             final MemberSelector selector;
             try {
                 selector = MemberSelector.parse(text);
@@ -180,37 +204,38 @@ public final class MixinChecker {
                 matched.add(candidate);
             }
         }
-        final String selectors = String.join(", ", injector.methodSelectors())
-                + (injector.targetDescs().isEmpty() ? "" : " " + injector.targetDescs());
+        final String descs = injector.targetDescs().isEmpty() ? "" : " " + injector.targetDescs();
+        final String selectors = String.join(", ", injector.methodSelectors()) + descs;
         if (anyValidSelector && matched.isEmpty()) {
             problems.add(new MixinProblem(FindingCode.MIXIN_TARGET_METHOD_NOT_FOUND, method, target.getName(),
-                    label + " selector \"" + selectors + "\" matches no method in " + target.getName()
-                            + (soft ? " (require = 0)" : ""),
+                    label + " selector " + String.join(", ", described) + descs + " matches no method in "
+                            + target.getName() + (soft ? " (require = 0)" : ""),
                     soft, key(FindingCode.MIXIN_TARGET_METHOD_NOT_FOUND, method, selectors, target.getName()),
                     soft ? null : INVALID_INJECTION));
             return;
         }
         for (final MixinInfo.At at : injector.ats()) {
-            checkAt(at, injector, matched, target, soft, label, problems);
+            checkAt(mixin, at, injector, matched, target, soft, label, problems);
         }
     }
 
-    private void checkAt(MixinInfo.At at, MixinInfo.Injector injector, Set<MethodInfo> matched, ClassInfo target,
-                         boolean soft, String label, List<MixinProblem> problems) {
+    private void checkAt(MixinInfo mixin, MixinInfo.At at, MixinInfo.Injector injector, Set<MethodInfo> matched,
+                         ClassInfo target, boolean soft, String label, List<MixinProblem> problems) {
         final String value = at.value();
         final boolean invoke = INVOKE_POINTS.contains(value);
         if (!invoke && !value.equals("FIELD") && !value.equals("NEW") || at.target().isEmpty()) {
             return;
         }
         final MethodInfo method = injector.method();
-        final String atText = "@At(\"" + value + "\", target = \"" + at.target() + "\""
+        final String atTarget = mixin.remap(at.target(), at.remap());
+        final String atText = "@At(\"" + value + "\", target = " + describe(at.target(), atTarget)
                 + (at.ordinal() >= 0 ? ", ordinal = " + at.ordinal() : "")
                 + (at.opcode() >= 0 ? ", opcode = " + at.opcode() : "") + ")";
         final InstructionMatcher instructionMatcher;
         try {
-            instructionMatcher = InstructionMatcher.of(value, at.target(), at.opcode());
+            instructionMatcher = InstructionMatcher.of(value, atTarget, at.opcode());
         } catch (IllegalArgumentException e) {
-            problems.add(invalid(method, label + " " + atText, at.target(), e.getMessage(), target));
+            problems.add(invalid(method, label + " " + atText, atTarget, e.getMessage(), target));
             return;
         }
         if (matched.isEmpty()) {
@@ -228,11 +253,16 @@ public final class MixinChecker {
             }
         }
         final List<String> names = matched.stream().map(m -> m.name() + m.desc()).toList();
-        problems.add(new MixinProblem(FindingCode.MIXIN_AT_TARGET_NOT_FOUND, method, at.target(),
+        problems.add(new MixinProblem(FindingCode.MIXIN_AT_TARGET_NOT_FOUND, method, atTarget,
                 label + " " + atText + " matches no instruction in " + target.getName() + "."
                         + String.join(", ", names) + (soft ? " (require = 0)" : ""),
-                soft, key(FindingCode.MIXIN_AT_TARGET_NOT_FOUND, method, atText, target.getName()),
+                soft, key(FindingCode.MIXIN_AT_TARGET_NOT_FOUND, method,
+                        value + "|" + at.target() + "|" + at.ordinal() + "|" + at.opcode(), target.getName()),
                 soft ? null : INVALID_INJECTION));
+    }
+
+    private static String describe(String raw, String remapped) {
+        return "\"" + raw + "\"" + (raw.equals(remapped) ? "" : " (remapped to \"" + remapped + "\")");
     }
 
     private static MixinProblem invalid(MethodInfo method, String label, String text, String reason, ClassInfo target) {
