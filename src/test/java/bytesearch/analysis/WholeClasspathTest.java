@@ -96,6 +96,29 @@ class WholeClasspathTest {
     }
 
     @Test
+    void mixinAtTargetsAreOnlyMatchedAgainstTheTargetMethodNotResolved() throws Exception {
+        final Scenario scenario = new Scenario(dir)
+                .stub("package lib; public class Elsewhere { public static void x() { } }")
+                .stub("package t; public class Gone { public static void y() { } }")
+                .stub(MixinStubs.SOURCES)
+                .both("package t; public class Machine { public void tick() { lib.Elsewhere.x(); t.Gone.y(); } }")
+                .consumer("""
+                        package c;
+                        import org.spongepowered.asm.mixin.*;
+                        import org.spongepowered.asm.mixin.injection.*;
+                        @Mixin(t.Machine.class)
+                        public class MachineMixin {
+                            @Inject(method = "tick", at = @At(value = "INVOKE", target = "Llib/Elsewhere;x()V"))
+                            void beforeX() { }
+                            @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lt/Gone;y()V"))
+                            void beforeY() { }
+                        }
+                        """);
+        final List<Finding> findings = runAll(scenario, true).findings();
+        assertTrue(findings.stream().noneMatch(f -> f.consumerClass().equals("c/MachineMixin")), findings.toString());
+    }
+
+    @Test
     void allExcludesNewOldAndTarget() {
         final Scenario scenario = new Scenario(dir).both("package t; public class Api { }")
                 .consumer("package c; public class User { }");

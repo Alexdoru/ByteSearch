@@ -39,20 +39,19 @@ public final class MixinChecker {
         final List<MixinProblem> problems = new ArrayList<>();
         if (target == null) {
             if (!world.isDefinitelyMissing(targetClass)) {
-                return new Result(problems, true, List.of());
+                return new Result(problems, true);
             }
             problems.add(new MixinProblem(FindingCode.MIXIN_TARGET_CLASS_NOT_FOUND, null, targetClass,
                     "Mixin target class " + targetClass + " not found" + (mixin.pseudo() ? " (@Pseudo mixin)" : ""),
                     mixin.pseudo(), key(FindingCode.MIXIN_TARGET_CLASS_NOT_FOUND, null, "", targetClass),
                     mixin.pseudo() ? null : INVALID_MIXIN));
-            return new Result(problems, false, List.of());
+            return new Result(problems, false);
         }
-        final List<AtReference> atReferences = new ArrayList<>();
         mixin.shadows().forEach(shadow -> checkShadow(shadow, target, problems));
         mixin.overwrites().forEach(overwrite -> checkOverwrite(overwrite, target, problems));
         mixin.accessors().forEach(accessor -> checkAccessor(accessor, target, problems));
-        mixin.injectors().forEach(injector -> checkInjector(injector, target, problems, atReferences));
-        return new Result(problems, false, atReferences);
+        mixin.injectors().forEach(injector -> checkInjector(injector, target, problems));
+        return new Result(problems, false);
     }
 
     private void checkShadow(MixinInfo.Shadow shadow, ClassInfo target, List<MixinProblem> problems) {
@@ -150,8 +149,7 @@ public final class MixinChecker {
         return List.of(accessorName);
     }
 
-    private void checkInjector(MixinInfo.Injector injector, ClassInfo target, List<MixinProblem> problems,
-                               List<AtReference> atReferences) {
+    private void checkInjector(MixinInfo.Injector injector, ClassInfo target, List<MixinProblem> problems) {
         final MethodInfo method = injector.method();
         final boolean soft = injector.require() != null && injector.require() == 0;
         final String label = "@" + injector.annotation();
@@ -193,12 +191,12 @@ public final class MixinChecker {
             return;
         }
         for (final MixinInfo.At at : injector.ats()) {
-            checkAt(at, injector, matched, target, soft, label, problems, atReferences);
+            checkAt(at, injector, matched, target, soft, label, problems);
         }
     }
 
     private void checkAt(MixinInfo.At at, MixinInfo.Injector injector, Set<MethodInfo> matched, ClassInfo target,
-                         boolean soft, String label, List<MixinProblem> problems, List<AtReference> atReferences) {
+                         boolean soft, String label, List<MixinProblem> problems) {
         final String value = at.value();
         final boolean invoke = INVOKE_POINTS.contains(value);
         if (!invoke && !value.equals("FIELD") && !value.equals("NEW") || at.target().isEmpty()) {
@@ -214,9 +212,6 @@ public final class MixinChecker {
         } catch (IllegalArgumentException e) {
             problems.add(invalid(method, label + " " + atText, at.target(), e.getMessage(), target));
             return;
-        }
-        if (instructionMatcher.selector() != null && instructionMatcher.selector().isFullyQualified()) {
-            atReferences.add(new AtReference(method, instructionMatcher.selector(), value.equals("FIELD"), atText));
         }
         if (matched.isEmpty()) {
             return;
@@ -305,15 +300,8 @@ public final class MixinChecker {
         UNKNOWN
     }
 
-    /**
-     * @param targetUnknown the target class isn't in the world and isn't known to be missing
-     * @param atReferences  fully qualified {@code @At} targets, to resolve like ordinary references
-     */
-    public record Result(List<MixinProblem> problems, boolean targetUnknown, List<AtReference> atReferences) {
-    }
-
-    /** A fully qualified {@code @At} target in an injector. */
-    public record AtReference(MethodInfo mixinMethod, MemberSelector selector, boolean field, String atText) {
+    /** @param targetUnknown the target class isn't in the world and isn't known to be missing */
+    public record Result(List<MixinProblem> problems, boolean targetUnknown) {
     }
 
     /** Matches the instructions an {@code @At} point targets, using a method's stored references. */

@@ -272,15 +272,14 @@ See §A5 for extraction. For every **consumer mixin** whose target is a target-a
 - Injector annotations (`@Inject`, `@Redirect`, `@ModifyArg`, `@ModifyArgs`, `@ModifyVariable`, `@ModifyConstant`, MixinExtras `@WrapOperation`, `@WrapWithCondition`, `@ModifyExpressionValue`, `@ModifyReturnValue`, `@WrapMethod`, …):
   - The `method` selectors (and `target = @Desc` where used) match **zero** methods in the target class in NEW but matched in OLD → **ERROR**, unless `require = 0` is explicitly set → **WARNING**.
   - `@At` with `value` in `INVOKE`, `INVOKE_ASSIGN`, `INVOKE_STRING`, `FIELD`, `NEW`: the matched target method(s) in NEW no longer contain any instruction matching `@At.target` (respect `opcode` for FIELD; respect `ordinal` by requiring count > ordinal), but did in OLD → **ERROR** (or **WARNING** if `require = 0`). This is the "PR refactored the method a mixin injects into" case.
-  - `@At` targets that point to members of the target artifact are also resolved like normal references.
+  - Only the target method's bytecode is checked: `@At` targets are not resolved on the classpath, since mixins often point at code that isn't there (e.g. bug-fix mods patching other mods).
   - `HEAD`, `RETURN`, `TAIL` always match if the method matches.
   - `@Slice`, `@ModifyConstant` constants, `@Local` captures: **out of scope for v1**. Note them as limitations; don't report.
 - Selector syntax to support: `name`, `name(desc)ret`, `Lowner;name(desc)ret`, `owner.name`, `<init>`, `<clinit>`, wildcards `*` and `name*`, and the regex form `/regex/`. Unparseable selectors → INFO finding, never a crash.
   - As in Mixin, `name*` (also `name+`, `name{n}`) is a quantifier meaning "every overload of `name`", not a prefix wildcard. `name:desc` selects a field; `name=/…/ desc=/…/ owner=/…/` regex parts are supported too.
 - Codes: `@Overwrite` target missing is MIXIN_OVERWRITE_TARGET_NOT_FOUND; an unparseable selector is MIXIN_SELECTOR_INVALID (INFO, always reported, never failing). `expectedRuntimeError` names the Mixin exception (`InvalidMixinException`, `InvalidInjectionException`, `InvalidAccessorException`); it's empty for soft problems (`require = 0`, `@Pseudo`).
-- `@At` targets that point to members of the target artifact and are fully qualified (owner, name and descriptor) are resolved like references; a newly failing one is reported with the usual codes (MISSING_METHOD, …) and the `@At` in its message.
 
-With `--mixins`, mixins that the **target artifact itself** contains, applying to other artifacts, are also checked as part of the outgoing check (§A4.4): their target classes and members must exist on the classpath.
+With `--mixins`, mixins that the **target artifact itself** contains, applying to other artifacts, are also checked as part of the outgoing check (§A4.4): their target classes and members must exist on the classpath (`@At` targets excepted, as above).
 
 ### A4.6 Reflection and string heuristics (opt-in: `--reflection`, WARNING only)
 These heuristics run **only when `--reflection` is given**. Without it, no `REFLECTION_*` or `STRING_CLASS_MISSING` findings are produced.

@@ -31,8 +31,6 @@ class MemberSelectorTest {
         assertTrue(matches("a.B.tick()V", "a/B", "tick", "()V"));
         final MemberSelector selector = MemberSelector.parse("La/B;tick()V");
         assertEquals("a/B", selector.getOwner());
-        assertTrue(selector.isFullyQualified());
-        assertFalse(MemberSelector.parse("tick").isFullyQualified());
     }
 
     @Test

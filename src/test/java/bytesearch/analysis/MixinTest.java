@@ -268,7 +268,7 @@ class MixinTest {
     }
 
     @Test
-    void atTargetMemberRemovedIsAlsoResolvedLikeAReference() {
+    void atTargetMemberRemovedIsOnlyReportedAsNoMatch() {
         final String removed = MACHINE.replace("helper();\n        helper();\n", "").replace("void helper() { }", "");
         final List<Finding> findings = scenario(removed, """
                 package c;
@@ -281,9 +281,8 @@ class MixinTest {
                     void beforeHelper(CallbackInfo ci) { }
                 }
                 """).findings();
+        assertEquals(1, findings.size(), findings.toString());
         single(findings, FindingCode.MIXIN_AT_TARGET_NOT_FOUND);
-        final Finding missing = single(findings, FindingCode.MISSING_METHOD, "t/Machine.helper ()V");
-        assertTrue(missing.message().contains("@At(\"INVOKE\""), missing.message());
     }
 
     @Test

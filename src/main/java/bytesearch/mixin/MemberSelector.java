@@ -168,11 +168,6 @@ public final class MemberSelector {
         return descRegex == null || descRegex.matcher(memberDesc).find();
     }
 
-    /** Whether owner, name and descriptor are all given literally, so the selector names exactly one member. */
-    public boolean isFullyQualified() {
-        return owner != null && name != null && desc != null;
-    }
-
     @Override
     public String toString() {
         return text;
