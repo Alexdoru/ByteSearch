@@ -36,4 +36,18 @@ class TextRendererTest {
         assertTrue(shown.contains("== Ignored =="), shown);
         assertTrue(shown.contains("ignored: why"), shown);
     }
+
+    @Test
+    void artifactsAreSortedRegardlessOfCase() {
+        final List<Finding> findings = List.of(
+                finding(0).toBuilder().consumerArtifact("beta").build(),
+                finding(1).toBuilder().consumerArtifact("gamma").build(),
+                finding(2).toBuilder().consumerArtifact("Alpha").build());
+        final Report report = new Report("bytesearch", "1.0", "check-linkage", "diff", null, null, true, null,
+                List.of(), List.of(), Map.of(), new Report.Counts(3, 0, 0, 0, 0, 0),
+                findings.stream().sorted(FindingDeduplicator.ORDER).toList(), List.of());
+        final String text = new TextRenderer().render(report);
+        assertTrue(text.indexOf("== Alpha ==") < text.indexOf("== beta ==")
+                && text.indexOf("== beta ==") < text.indexOf("== gamma =="), text);
+    }
 }

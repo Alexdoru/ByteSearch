@@ -23,7 +23,7 @@ final class ReportSections {
         }
         final List<Map.Entry<String, List<Finding>>> entries = new ArrayList<>(groups.entrySet());
         entries.sort(Comparator.comparing((Map.Entry<String, List<Finding>> e) -> e.getValue().get(0).severity())
-                .thenComparing(Map.Entry::getKey));
+                .thenComparing(Map.Entry::getKey, FindingDeduplicator.NAME_ORDER));
         final Map<String, List<Finding>> sorted = new LinkedHashMap<>();
         entries.forEach(e -> sorted.put(e.getKey(), e.getValue()));
         return sorted;

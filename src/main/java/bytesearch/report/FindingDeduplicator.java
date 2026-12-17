@@ -13,11 +13,15 @@ import java.util.TreeSet;
  */
 public final class FindingDeduplicator {
 
+    /** Artifact names regardless of case, as file managers sort them; the case only breaks ties. */
+    public static final Comparator<String> NAME_ORDER = String.CASE_INSENSITIVE_ORDER
+            .thenComparing(Comparator.naturalOrder());
+
     public static final Comparator<Finding> ORDER = Comparator
             .comparing(Finding::severity)
             .thenComparing(Finding::preexisting)
             .thenComparing(Finding::ignored)
-            .thenComparing(Finding::consumerArtifact, Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparing(Finding::consumerArtifact, Comparator.nullsFirst(NAME_ORDER))
             .thenComparing(Finding::consumerClass, Comparator.nullsFirst(Comparator.naturalOrder()))
             .thenComparing(Finding::consumerMethod, Comparator.nullsFirst(Comparator.naturalOrder()))
             .thenComparing(Finding::code)
