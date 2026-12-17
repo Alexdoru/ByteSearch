@@ -28,7 +28,7 @@ public record Config(List<IgnoreRule> ignore, Map<FindingCode, Severity> severit
     public record IgnoreRule(FindingCode code, String consumerArtifact, MemberPattern target, String reason) {
     }
 
-    /** A reflection helper API for the reflection heuristics (used from M5 on). */
+    /** A reflection helper API for the reflection heuristics (used from M4 on). */
     public record ReflectionApi(String owner, String name, String desc, int classArg, List<Integer> nameArgs) {
     }
 }

@@ -28,7 +28,7 @@ This document has two parts:
 7. Provide a general **index + query** foundation so new searches/analyses can be added cheaply.
 8. Let a classpath be indexed **once** into an **index file** that many CI runs reuse, instead of every run reading every jar (§A6).
 9. **The tool never accesses the network.** Every input is a path to local files or directories. Downloading is the job of whatever runs the tool (CI workflows, or the user).
-10. **Ecosystem-agnostic.** No built-in knowledge of any framework, game or file format beyond the JVM, jars, and two optional built-ins: Mixin support (§A4.5) and Forge access transformer support (§A4.11). Ecosystem specifics come in through inputs: platform classes, the metadata file (§A3.2), and the config file (§A4.10).
+10. **Ecosystem-agnostic.** No built-in knowledge of any framework, game or file format beyond the JVM, jars, and one optional built-in: Mixin support (§A4.5). Ecosystem specifics come in through inputs: platform classes, the metadata file (§A3.2), and the config file (§A4.10).
 
 ### Non-goals (for now)
 - Detecting behavioral/semantic changes (same signature, different behavior).
@@ -55,7 +55,6 @@ bytesearch/
   core/        jar loading, class model, artifacts, JVM resolution engine
   metadata/    metadata file (§A3.2) parsing
   mixin/       mixin metadata extraction + selector/target matching
-  forgeat/     Forge access transformer parsing + effective-access overlay (§A4.11)
   analysis/    check-linkage, usages, future analyses
   search/      query parsing + query implementations
   index/       index file reader/writer (§A6)
@@ -217,8 +216,7 @@ bytesearch check-linkage
   --no-outgoing                 skip the outgoing check (§A4.4)
   --mixins                      also run the Mixin checks (§A4.5); off by default
   --reflection                  also run the reflection/string heuristics (§A4.6); off by default
-  --annotations                 also run the annotation checks (§A4.12); off by default
-  --forge-at                    apply Forge access transformers (§A4.11); off by default
+  --annotations                 also run the annotation checks (§A4.11); off by default
   --fail-on error|warning|never  default error
 ```
 - `--new` is required unless `--all` is given.
@@ -320,7 +318,7 @@ code          e.g. MISSING_CLASS, MISSING_METHOD, MISSING_FIELD, STATIC_MISMATCH
               PLATFORM_UNKNOWN, ANNOTATION_TYPE_MISSING, ANNOTATION_TYPE_CHANGED,
               ANNOTATION_RETENTION_CHANGED, ANNOTATION_ELEMENT_MISSING, ANNOTATION_ELEMENT_TYPE_MISMATCH,
               ANNOTATION_ELEMENT_REQUIRED, ANNOTATION_ENUM_CONSTANT_MISSING,
-              ANNOTATION_CLASS_VALUE_MISSING (§A4.12)
+              ANNOTATION_CLASS_VALUE_MISSING (§A4.11)
 consumerArtifact, consumerVersion, consumerClass, consumerMethod, lines, sourceFile, sourceUrl
 via           how the reference was reached (DIRECT | INVOKEDYNAMIC | CONSTANT_DYNAMIC | LDC)
 preexisting   true only for findings listed by --show-preexisting
@@ -358,49 +356,11 @@ Optional, passed with `--config` (CI integrations decide where it lives, e.g. th
 - In an `ignore` entry, `code`, `consumerArtifact` and `target` are optional (absent = any). `target` uses the pattern syntax of §A7; a pattern without `#member` matches the class and all its members.
 - `severity` overrides apply to every finding with that code, except pre-existing ones.
 - `ignorePackages` adds to `--ignore-package`.
-- `reflectionApis` is read and validated now; it's used from M5 on.
+- `reflectionApis` is read and validated now; it's used from M4 on.
 - `reflectionApis` adds to the built-in JDK list (§A4.6). `classArg` is the index of the `Class` argument; `nameArgs` lists the indexes of member-name arguments, where a `String[]` argument means "any of these names". `desc` may be added to pick one overload.
 - Several `--config` files may be given and are merged in order (an ecosystem-wide config, then a repository's own).
 
-### A4.11 Forge access transformers (opt-in: `--forge-at`)
-Forge (FML, Minecraft 1.7.10) lets a mod jar ship **access transformer** (AT) files. At runtime FML merges the rules of every mod and rewrites the access and `final` flags of matching classes, fields and methods as they're loaded. Code that relies on an AT (e.g. reads a `private` field made `public` by its own or another mod's AT) is fine at runtime but looks like an ILLEGAL_ACCESS to plain bytecode analysis. This is a built-in like Mixin support (§A1 goal 10): it only runs when `--forge-at` is given. Without it, AT files are ignored and nothing changes.
-
-The rules below follow FML 1.7.10 (`cpw.mods.fml.common.asm.transformers.AccessTransformer`, `ModAccessTransformer`, `cpw.mods.fml.relauncher.CoreModManager`).
-
-**Discovery.**
-- FML reads the main manifest attribute `FMLAT` of **every top-level jar** it loads mods from (coremod or not). The value is a space-separated list of file names, each under `META-INF/` (e.g. `FMLAT: mymod_at.cfg` → `META-INF/mymod_at.cfg`).
-- ByteSearch does the same for every **top-level** artifact of the classpath, `--old` and `--new`. Nested jars (§A3.1) are not read (FML doesn't read them), and neither are platform artifacts (Forge's own `forge_at.cfg`/`fml_at.cfg` aren't loaded through `FMLAT`; see §B2).
-- A listed file that's missing from the jar is skipped (as FML does), with a warning. A file that can't be read gives a warning and never a crash.
-
-**Syntax** (one rule per line):
-```
-<access>[-f|+f] <class> [<member>]      # comment
-public net.minecraft.entity.Entity field_70170_p                # field
-public-f com.example.Registry entries                          # field, also removes final
-protected net.minecraft.client.gui.GuiScreen func_73869_a(CI)V # method
-public net.minecraft.world.World *                             # all fields
-public net.minecraft.world.World *()                           # all methods
-public com.example.Outer$Inner                                 # the class itself
-```
-- Everything from the first `#` is a comment; blank lines are skipped. Parts are separated by spaces.
-- `<access>` is `public`, `protected`, `private` or `default` (package-private), with an optional suffix `-f` (clear `final`) or `+f` (set `final`).
-- `<class>` is a binary name, dotted or with `/` (`$` for inner classes).
-- `<member>`: `name(desc)` is a method (descriptor required), a name with no `(` is a field. `*` means every field of the class and `*()` every method (including constructors). With no member, the rule changes the class itself.
-- Names are matched exactly as written against the class files in the World (for Part B these are the same SRG/MCP names that release jars use).
-- A malformed line (more than 3 parts, an unknown access word, an unparseable descriptor) is skipped with a warning. (FML throws and the game doesn't start; the tool must keep going.)
-
-**Semantics.**
-- The **effective flags** of a class, field or method are its bytecode flags with every matching rule of the World applied:
-  - Access is only ever **widened**, in the order private < default < protected < public. A rule asking for a narrower access than the current one keeps the current access.
-  - `-f` clears `ACC_FINAL` and `+f` sets it, on classes, fields and methods alike. If both apply to the same item, `-f` wins. FML's order between jars isn't deterministic, and this choice avoids false positives.
-- Rules apply to every class of the World except JDK classes. Rules for classes or members that don't exist are ignored, as FML does, and produce no finding.
-- **Which rules a World has:** `OLD` uses the rules of (classpath − target) + old, and `NEW` the rules of (classpath − target) + new. With `--all`, every top-level classpath artifact contributes.
-- The model (§A3.3) keeps the **bytecode** flags. The World exposes the effective flags through an overlay computed from its rules. Every check that reads access or `final` flags uses the effective flags: the access and final-field-write checks of §A3.5, the final class/method, override and abstract checks of §A4.3, and the accessor checks of §A4.5.
-- **Findings:** no new codes. Through the normal OLD/NEW diff, a PR that removes or narrows an AT rule another artifact relies on gives a newly broken ILLEGAL_ACCESS, FINAL_FIELD_WRITE, FINAL_CLASS_EXTENDED or FINAL_METHOD_OVERRIDDEN ERROR. Its message names the AT rule that allowed the access in OLD (`artifact!META-INF/file:line`).
-- The JSON report records whether `--forge-at` was on, and the number of AT files and rules applied in each World.
-- **Not modelled** (limitations): FML's class-loader transformer exclusions (classes FML never transforms other than JDK classes), and the rewrite of `invokespecial` to `invokevirtual` that FML applies inside a class whose private method an AT makes non-private (it doesn't change linkage).
-
-### A4.12 Annotation checks (opt-in: `--annotations`)
+### A4.11 Annotation checks (opt-in: `--annotations`)
 These checks run **only when `--annotations` is given**. Without it, no `ANNOTATION_*` findings are produced.
 
 The JVM never links annotations. A broken annotation use doesn't fail when the class loads: either the reflection API ignores it without a word, or reading it throws. Frameworks that find code through annotations (event buses, dependency injection, serializers, Mixin) then stop seeing that code, or fail when they read it. ANNOTATION_ELEMENT_TYPE_MISMATCH, ANNOTATION_ELEMENT_REQUIRED, ANNOTATION_ENUM_CONSTANT_MISSING and ANNOTATION_CLASS_VALUE_MISSING are **ERROR**s, since reading the annotation throws. The other codes are **WARNING**s: they make reflection silently miss an annotation or a value, so nothing fails and the effect depends on who reads the annotation. The config file can change these severities (§A4.10).
@@ -476,12 +436,11 @@ The index file is the serialized index of a World (§A3.4): every classpath arti
 - **Header:** `formatVersion` (integer, bumped on any incompatible change), `toolVersion`, creation time, the metadata file's `label` and `version`.
 - **Artifacts:** `name`, `version`, `sourceUrlTemplate`, `attributes`, `filename`, `sha256`, origin (outer/nested jar), and the metadata `missing` list so reports can say what wasn't checked.
 - **Classes:** name, access, super, interfaces, source file, nest host/members, and every class-level annotation (visible and invisible) with all its values.
-- **Members:** fields and methods with name, descriptor and access flags, and every field, method and method parameter annotation (visible and invisible) with all its values. For each method of an annotation interface, whether it has a default (`AnnotationDefault`), and the default value (§A4.12).
+- **Members:** fields and methods with name, descriptor and access flags, and every field, method and method parameter annotation (visible and invisible) with all its values. For each method of an annotation interface, whether it has a default (`AnnotationDefault`), and the default value (§A4.11).
 - **References** per method: kind, owner, name, desc, opcode, `itf` flag, line numbers. That's also enough to evaluate `@At(INVOKE/FIELD/NEW)` against classpath method bodies for the outgoing mixin check, since `@At` matching only needs those instructions. Method bodies themselves aren't stored.
 - **Annotation data, Mixin data and reflection facts are always stored**, even though their checks are opt-in, so `--annotations`/`--mixins`/`--reflection` work against any index file.
 - **Mixin refmap mappings** per artifact (§A5): mixin class → annotation string → remapped string.
-- **Forge access transformer rules** (§A4.11) are always stored too, parsed, per top-level artifact (with their AT file name and line), so `--forge-at` works against any index file. Adding them bumps `formatVersion` (M4).
-- **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. (Configs given later to `check-linkage` can only use facts the index has; document this.) Until M5 implements the heuristics, no facts are extracted; the header already records the `reflectionApis` the index was built with, and M5 bumps `formatVersion`.
+- **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. (Configs given later to `check-linkage` can only use facts the index has; document this.) Until M4 implements the heuristics, no facts are extracted; the header already records the `reflectionApis` the index was built with, and M4 bumps `formatVersion`.
 - **String constants** per artifact, deduplicated, with locations (for `search --strings` and §A4.6). They're stored as the STRING_CONSTANT references of each method (so with class, method and line), and each string is stored once per artifact in its string pool.
 
 ### A6.3 Format
@@ -575,18 +534,10 @@ This lists every member of the target artifact used by other artifacts (with cou
    - pre-existing breakage (must be suppressed unless `--show-preexisting`)
    - `--all` mode on a classpath with known broken references
    - each Mixin case in §A4.5, including `@Pseudo`, `require = 0`, `@At(INVOKE)` target removed from method body, accessor name derivation
-   - each `ANNOTATION_*` code (§A4.12), with RUNTIME and CLASS retention: a removed element still set by a consumer, an element that loses its default, an enum constant removed while a consumer uses it; `--all` doesn't report a missing compile-only annotation type
+   - each `ANNOTATION_*` code (§A4.11), with RUNTIME and CLASS retention: a removed element still set by a consumer, an element that loses its default, an enum constant removed while a consumer uses it; `--all` doesn't report a missing compile-only annotation type
    - outgoing reference to a missing member of a classpath artifact
    - reflection heuristics, with the built-in JDK APIs and with a `reflectionApis` entry from a config file
    - the same broken mixin, reflection and annotation fixtures produce **no** `MIXIN_*` / `REFLECTION_*` / `STRING_CLASS_MISSING` / `ANNOTATION_*` findings without `--mixins` / `--reflection` / `--annotations`, and do with them
-   - Forge access transformers (§A4.11), with fixture jars whose manifest has `FMLAT` and an AT file under `META-INF/`:
-     - private field / method / class made public by an AT: no finding with `--forge-at`, ILLEGAL_ACCESS without it
-     - `-f` on a final field a consumer writes, on a final class a consumer extends, on a final method a consumer overrides
-     - the `*` and `*()` wildcards; a rule asking for a narrower access (ignored); `+f` and `-f` on the same member (`-f` wins)
-     - the rule comes from the consumer itself, from a third classpath artifact, or from the target
-     - an AT rule removed from the NEW target that a consumer relies on → ERROR naming the OLD rule
-     - an AT file in a nested jar, or in a platform artifact, is ignored; a missing listed file and malformed lines give warnings
-     - index round-trip (the rules come from an index file)
    - metadata file: names/versions/attributes/source links in reports, unmatched entries, `missing` list
    - nested jars, duplicate classes, unparseable class file
 2. **Self-consistency test:** `check-linkage` with `--old` == `--new` over a real classpath must yield zero ERRORs (document how to run it; not part of unit tests because it needs a real classpath).
@@ -640,10 +591,6 @@ GTNH's platform classes are Minecraft 1.7.10 + Forge, **in the same naming as re
 
 **Task for the implementer:** find out where RetroFuturaGradle (the build system GTNH uses) stores the SRG-named Minecraft 1.7.10 jar and the Forge classes after `setupCIWorkspace` (it needs SRG-named classes for `reobfJar`). Document in `integrations/gtnh/README.md` how the daily build step obtains them.
 
-Also check whether those platform classes already have Forge's own access transformers (`fml_at.cfg`, `forge_at.cfg`) applied. ByteSearch doesn't read ATs from platform artifacts (§A4.11), so if they aren't applied, propose a spec change rather than working around it.
-
-GTNH runs `check-linkage` with `--forge-at`: many mods use `FMLAT` access transformers, and without it their accesses are reported as ILLEGAL_ACCESS.
-
 ## B3. Metadata generator
 `integrations/gtnh/make-metadata.py`: a dependency-free Python 3 script that reads **local copies** of a manifest (`daily.json`) and `gtnh-assets.json` and writes a ByteSearch metadata file (§A3.2):
 - `label`: `"GTNH <manifest version>"` (e.g. `GTNH daily`); `version`: the manifest's `config`.
@@ -687,9 +634,9 @@ Modelled on `GTNH-Actions-Workflows/.github/workflows/latest-daily-integration-t
      4. **Index:** find the latest run of `daily-modpack-build.yml` in `GTNewHorizons/DreamAssemblerXXL` on `master` **whose conclusion is `success`** (`GET /repos/GTNewHorizons/DreamAssemblerXXL/actions/workflows/daily-modpack-build.yml/runs?branch=master&status=success&per_page=1`). Runs that failed, were cancelled (including "no changes" days) or are still in progress are never used. Download that run's `bytesearch-index` artifact. If that run has no such artifact (e.g. the index job failed that day), fall back to the next most recent successful run that has one, looking back a bounded number of runs (e.g. 10). Cache the index with `actions/cache`, keyed on the daily run id.
      5. Read `toolVersion` from `gtnh-daily-index.json`, download that ByteSearch release jar (unless pinned) and verify the index `sha256`. Also fetch `bytesearch-gtnh.json`.
      6. If no usable index was found, or it can't be read: set the commit status to `error` ("ByteSearch index unavailable") and stop. This is an infrastructure problem, not a PR failure.
-     7. Run `check-linkage --index gtnh-daily.bsindex --new <pr jar> [--old <base jar>] --config bytesearch-gtnh.json [--config bytesearch.json] [--forge-at] --fail-on error` with markdown + json output.
+     7. Run `check-linkage --index gtnh-daily.bsindex --new <pr jar> [--old <base jar>] --config bytesearch-gtnh.json [--config bytesearch.json] --fail-on error` with markdown + json output.
      8. Report (see "Reporting on the PR" below).
-   - Inputs: `bytesearch-version` (optional pin, default: `toolVersion` from the info JSON), `comment` (bool, default true), `mixins` (bool, default false), `reflection` (bool, default false), `forge-at` (bool, default true). The three booleans map to the `--mixins`, `--reflection` and `--forge-at` flags.
+   - Inputs: `bytesearch-version` (optional pin, default: `toolVersion` from the info JSON), `comment` (bool, default true), `mixins` (bool, default false), `reflection` (bool, default false). The two booleans map to the `--mixins` and `--reflection` flags.
    - **Verify during implementation:** whether the default `GITHUB_TOKEN` of a mod repository's workflow can download artifacts from another public repository's workflow runs (`actions/download-artifact` with `repository` + `run-id` + `github-token`). If it can't, document the org-level secret (a token with `actions: read` on DreamAssemblerXXL) the workflow needs.
 2. **Template** `integrations/gtnh/bytesearch.yml` for mod repos: a thin `workflow_run` shim calling the reusable workflow, like the existing integration-test template.
 
@@ -711,10 +658,10 @@ Modelled on `GTNH-Actions-Workflows/.github/workflows/latest-daily-integration-t
 **Local usage for GTNH developers** (in `integrations/gtnh/README.md`):
 ```
 # with the bytesearch-index artifact downloaded by hand from a successful daily build run
-java -jar bytesearch.jar check-linkage --index gtnh-daily.bsindex --config bytesearch-gtnh.json --forge-at --new build/libs/MyMod-1.2.3.jar
+java -jar bytesearch.jar check-linkage --index gtnh-daily.bsindex --config bytesearch-gtnh.json --new build/libs/MyMod-1.2.3.jar
 
 # or directly against the mods folder of a local GTNH instance
-java -jar bytesearch.jar check-linkage --classpath "<instance>/.minecraft/mods/**" --forge-at --new build/libs/MyMod-1.2.3.jar
+java -jar bytesearch.jar check-linkage --classpath "<instance>/.minecraft/mods/**" --new build/libs/MyMod-1.2.3.jar
 java -jar bytesearch.jar search --classpath "<instance>/.minecraft/mods/**" --refs-to 'gregtech/api/util/GTUtility#*'
 ```
 
@@ -728,12 +675,11 @@ java -jar bytesearch.jar search --classpath "<instance>/.minecraft/mods/**" --re
 1. **M1:** Index + resolution engine + `check-linkage` for references (§A4.2), metadata file, text/json output, fixture tests.
 2. **M2:** hierarchy checks, outgoing check, `--all` mode, Mixin extraction + Mixin checks, markdown report, config file.
 3. **M3:** index file (`index`, reader, `index-info`, info JSON), generic example workflow, README.
-4. **M4:** Forge access transformers (`--forge-at`, §A4.11): `FMLAT` discovery and AT parsing, effective-access overlay used by every check, AT rules in the index file (`formatVersion` bump), fixture tests.
-5. **M5:** reflection/string heuristics.
-6. **M6:** annotation checks (`--annotations`, §A4.12): parameter annotations and annotation defaults in the model and the index file (`formatVersion` bump), fixture tests.
-7. **M7:** performance pass.
-8. **M8:** GTNH integration: platform-classes investigation, `make-metadata.py`, `bytesearch-gtnh.json`, daily build steps, PR workflows (incl. baseline caching and PR comment), GTNH README.
-9. **M9:** `search` and `usages`.
+4. **M4:** reflection/string heuristics.
+5. **M5:** annotation checks (`--annotations`, §A4.11): parameter annotations and annotation defaults in the model and the index file (`formatVersion` bump), fixture tests.
+6. **M6:** performance pass.
+7. **M7:** GTNH integration: platform-classes investigation, `make-metadata.py`, `bytesearch-gtnh.json`, daily build steps, PR workflows (incl. baseline caching and PR comment), GTNH README.
+8. **M8:** `search` and `usages`.
 
 Each milestone ends with passing tests and an updated README.
 
