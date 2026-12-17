@@ -410,6 +410,8 @@ The JVM never links annotations. A broken annotation use doesn't fail when the c
 - both retentions: `RUNTIME` (read by reflection) and `CLASS` (read by bytecode tools such as Mixin or annotation scanners);
 - nested annotations and annotation arrays, recursively.
 
+Enum constants and classes named by values (ANNOTATION_ENUM_CONSTANT_MISSING, ANNOTATION_CLASS_VALUE_MISSING) are checked in every annotation use, whatever its annotation type, when they name a target class.
+
 Each use is compared against the annotation type in OLD and in NEW. A problem that's new in NEW is reported. A problem already present in OLD counts as pre-existing, as in §A4.2.
 
 | Code | Severity | NEW problem (absent in OLD) | What happens at runtime (`expectedRuntimeError`) |
@@ -427,16 +429,18 @@ Each use is compared against the annotation type in OLD and in NEW. A problem th
   - a primitive, `String` or `Class` matches the same type;
   - an enum constant matches the same enum type;
   - a nested annotation matches the same annotation type;
-  - an array matches an array of a matching component type. A single value counts as a one-element array, as javac allows.
+  - an array matches an array of a matching component type. A single value doesn't match an array type: javac always stores an array for an array-typed element (even for `@A(x = 1)`), and the JDK's annotation parser rejects a single value for one, so a stored single value means the element changed from `T` to `T[]`.
 - **Annotation types the consumer declares itself:** their `default` values are checked like uses, for the two `…_MISSING` value codes.
 - **Location:** a finding's `consumerMethod` is the annotated method, or the method whose parameter is annotated. It's empty for class and field annotations, and the message names the annotated element (e.g. `on field c/User.handler`). Annotations have no line numbers.
 
-**Whole-classpath mode (`--all`).** Only these are reported, for annotation types found on the classpath:
+**Whole-classpath mode (`--all`).** Only these are reported, for annotation types the world resolves (classpath, platform or JDK; uses of types that can't be found are skipped):
 - ANNOTATION_ELEMENT_MISSING
 - ANNOTATION_ELEMENT_TYPE_MISMATCH
 - ANNOTATION_ELEMENT_REQUIRED
 - ANNOTATION_ENUM_CONSTANT_MISSING
 - ANNOTATION_CLASS_VALUE_MISSING
+
+An enum or class value whose class can't be found is reported only when the class is definitely missing (in a package the classpath owns, §A3.5); otherwise it counts as unknown and is listed with `--show-unknown`.
 
 ANNOTATION_TYPE_MISSING has no non-diff form. Annotation types that are intentionally absent at runtime are common, e.g. compile-only nullness or tooling annotations. A missing type is never an error, so reporting each one would only add noise.
 
@@ -716,7 +720,7 @@ java -jar bytesearch.jar search --classpath "<instance>/.minecraft/mods/**" --re
 2. **M2:** hierarchy checks, outgoing check, `--all` mode, Mixin extraction + Mixin checks, markdown report, config file.
 3. **M3:** index file (`index`, reader, `index-info`, info JSON), generic example workflow, README.
 4. **M4:** reflection checks (`--reflection`, §A4.6).
-5. **M5:** annotation checks (`--annotations`, §A4.11): parameter annotations and annotation defaults in the model and the index file (`formatVersion` bump), fixture tests.
+5. **M5:** annotation checks (`--annotations`, §A4.11): parameter annotations and annotation defaults in the model and the index file, fixture tests.
 6. **M6:** performance pass.
 7. **M7:** GTNH integration: platform-classes investigation, `make-metadata.py`, `bytesearch-gtnh.json`, daily build steps, PR workflows (incl. baseline caching and PR comment), GTNH README.
 8. **M8:** `search` and `usages`.

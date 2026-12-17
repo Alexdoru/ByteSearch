@@ -106,6 +106,14 @@ final class SectionCodec {
                 string(method.desc());
                 body.writeVarInt(method.access());
                 annotations(method.annotations());
+                body.writeVarInt(method.parameterAnnotations().size());
+                for (final List<AnnotationInfo> parameter : method.parameterAnnotations()) {
+                    annotations(parameter);
+                }
+                body.writeBoolean(method.annotationDefault() != null);
+                if (method.annotationDefault() != null) {
+                    value(method.annotationDefault());
+                }
                 body.writeVarInt(method.refs().length);
                 for (final int value : method.refs()) {
                     body.writeSignedVarInt(value);
@@ -257,12 +265,20 @@ final class SectionCodec {
                 final String desc = string();
                 final int methodAccess = in.readVarInt();
                 final List<AnnotationInfo> methodAnnotations = annotations();
+                final int parameterCount = in.readCount();
+                final List<List<AnnotationInfo>> parameterAnnotations = new ArrayList<>(parameterCount);
+                for (int p = 0; p < parameterCount; p++) {
+                    parameterAnnotations.add(annotations());
+                }
+                final Object annotationDefault = in.readBoolean() ? value() : null;
                 final int refCount = in.readCount();
                 final int[] refs = refCount == 0 ? NO_REFS : new int[refCount];
                 for (int r = 0; r < refCount; r++) {
                     refs[r] = in.readSignedVarInt();
                 }
-                methods.add(new MethodInfo(name, methodName, desc, methodAccess, methodAnnotations, refs));
+                methods.add(new MethodInfo(name, methodName, desc, methodAccess, methodAnnotations,
+                        parameterCount == 0 ? List.of() : List.copyOf(parameterAnnotations), annotationDefault,
+                        refs));
             }
             return new ClassInfo(artifact, name, access, majorVersion, superName, interfaces, sourceFile, nestHost,
                     nestMembers, fields, methods, annotations);

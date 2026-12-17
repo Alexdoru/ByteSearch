@@ -35,6 +35,7 @@ class IndexFormatTest {
             public @interface All {
                 int i(); long j(); float f(); double d(); char c(); byte b(); short s(); boolean z();
                 String str(); Class<?> type(); RetentionPolicy e(); Retention nested(); int[] ints(); String[] strs();
+                ElementType[] targets() default {ElementType.FIELD, ElementType.METHOD};
             }
             """;
 
@@ -48,6 +49,7 @@ class IndexFormatTest {
                 public static final String WEIRD = "\\uD800 lone surrogate";
                 @Deprecated private int x;
                 private class Inner { int get() { return x; } }
+                public void accept(int first, @Deprecated String second) { }
                 public void run() {
                     final Runnable r = () -> System.out.println(WEIRD + x);
                     r.run();
@@ -99,6 +101,14 @@ class IndexFormatTest {
         assertEquals((short) 300, values.get("s"));
         assertEquals(new AnnotationInfo.TypeValue("[Ljava/lang/String;"), values.get("type"));
         assertEquals(List.of(1, -2), values.get("ints"));
+        final List<List<AnnotationInfo>> parameters = uses.findMethod("accept", "(ILjava/lang/String;)V")
+                .parameterAnnotations();
+        assertEquals(List.of(), parameters.get(0));
+        assertEquals("Ljava/lang/Deprecated;", parameters.get(1).get(0).desc());
+        assertEquals(List.of(new AnnotationInfo.EnumValue("Ljava/lang/annotation/ElementType;", "FIELD"),
+                        new AnnotationInfo.EnumValue("Ljava/lang/annotation/ElementType;", "METHOD")),
+                read.classpath().get(0).find("p/All").findMethod("targets", "()[Ljava/lang/annotation/ElementType;")
+                        .annotationDefault());
         final List<String> strings = uses.references().stream()
                 .filter(r -> r.kind() == ReferenceKind.STRING_CONSTANT).map(Reference::owner).toList();
         assertTrue(strings.stream().anyMatch(s -> s.contains("\uD800 lone surrogate")), strings.toString());

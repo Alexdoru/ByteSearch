@@ -3,12 +3,13 @@
 ByteSearch is a static bytecode analysis CLI tool for the JVM. It loads a set of jars into one in-memory index and runs
 analyses on it. See [SPEC.md](SPEC.md) for the full specification.
 
-Status: milestone M4. `check-linkage` reports what a change to one artifact breaks in the others:
+Status: milestone M5. `check-linkage` reports what a change to one artifact breaks in the others:
 - references (calls, field accesses, type uses, method handles, invokedynamic and ConstantDynamic),
 - class hierarchies (final classes and methods, new abstract methods, overrides that stopped overriding),
 - references from the changed artifact into older versions of its dependencies (outgoing check),
-- optionally, Mixins into the changed artifact (`--mixins`),?
-- optionally, reflective lookups with constant arguments (`--reflection`).
+- optionally, Mixins into the changed artifact (`--mixins`),
+- optionally, reflective lookups with constant arguments (`--reflection`),
+- optionally, annotation uses against the annotation types, enums and classes they name (`--annotations`).
 
 It can also check a whole classpath (`--all`). Reports come as text, markdown or JSON, and a config file can ignore
 findings or change their severity. A classpath can be indexed once into an index file, so CI runs read one file
@@ -36,7 +37,7 @@ java -jar bytesearch-<version>-all.jar check-linkage \
   [--old base/build/libs/my-artifact.jar] \
   [--platform path/to/platform/jars] \
   [--metadata metadata.json] [--config bytesearch.json] \
-  [--mixins] [--reflection] \
+  [--mixins] [--reflection] [--annotations] \
   [--format text|markdown|json [--output <file>]]...
 ```
 
@@ -55,6 +56,7 @@ java -jar bytesearch-<version>-all.jar check-linkage \
 | `--ignore-package` | `<prefix>` | | Package prefix whose classes are not checked as consumers (e.g. shaded libraries). Repeatable. |
 | `--mixins` | | off | Also check Mixins (SpongePowered Mixin, MixinExtras) that target the changed artifact, and the changed artifact's own mixins into others. |
 | `--reflection` | | off | Also check reflective lookups (`Class.forName`, `getDeclaredField`, `MethodHandles.Lookup.findVirtual`, ... and the helpers in `reflectionApis`) whose class and names are constants. Other strings are not checked, even if they look like class names. A removed class, field or method they look up is an ERROR (`REFLECTION_CLASS_MISSING`, `REFLECTION_FIELD_MISSING`, `REFLECTION_METHOD_MISSING`). |
+| `--annotations` | | off | Also check annotation uses (on classes, fields, methods and parameters, nested ones included) against the annotation types, enums and classes they name. Reading the annotation would throw for a value of the wrong type, a required element that isn't set, or a removed enum constant or class: these are ERRORs (`ANNOTATION_ELEMENT_TYPE_MISMATCH`, `ANNOTATION_ELEMENT_REQUIRED`, `ANNOTATION_ENUM_CONSTANT_MISSING`, `ANNOTATION_CLASS_VALUE_MISSING`). Changes that make reflection silently miss an annotation or a value are WARNINGs (`ANNOTATION_TYPE_MISSING`, `ANNOTATION_TYPE_CHANGED`, `ANNOTATION_RETENTION_CHANGED`, `ANNOTATION_ELEMENT_MISSING`). |
 | `--no-outgoing` | | | Skip the check of references from the changed artifact into other artifacts. |
 | `--show-preexisting` | | off | Also list problems that already existed with the old version (counted either way). |
 | `--show-unknown` | | off | With `--all`, also list references that couldn't be decided. |
@@ -72,7 +74,7 @@ Exit codes: `0` no failing findings, `1` failing findings, `2` usage or internal
 #### Whole classpath
 
 ```
-java -jar bytesearch-<version>-all.jar check-linkage --all --classpath "path/to/jars/**" [--mixins] [--reflection] [--show-unknown]
+java -jar bytesearch-<version>-all.jar check-linkage --all --classpath "path/to/jars/**" [--mixins] [--reflection] [--annotations] [--show-unknown]
 ```
 
 lists everything that's already broken in a set of jars. References that can't be decided (for example into classes
@@ -180,8 +182,8 @@ java -jar bytesearch-<version>-all.jar check-linkage --index deps.bsindex --new 
 | `--info-out` | `<file>` | | Also write the index file's info JSON. |
 
 - The index is always built from scratch from the given jars.
-- The index holds everything the checks need from the classpath, including Mixin data, so `--mixins` works with any
-  index. `--old` and `--new` are always read from jars. Without `--old`, the indexed version of the changed artifact
+- The index holds everything the checks need from the classpath, including Mixin and annotation data, so `--mixins`
+  and `--annotations` work with any index. `--old` and `--new` are always read from jars. Without `--old`, the indexed version of the changed artifact
   is the baseline.
 - `--metadata` is applied when indexing; reports then take the classpath label, version and missing artifacts from the
   index. A `--metadata` given to `check-linkage` applies to its `--classpath` jars only.

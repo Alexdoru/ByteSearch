@@ -111,12 +111,12 @@ public final class CheckLinkage {
                 oldWorld == null ? null : new ReferenceEvaluator(oldWorld), new ReferenceEvaluator(newWorld),
                 consumers, oldAll, newAll, ignorePackages, targetName, options.showPreexisting(),
                 options.showUnknown(), options.skipUntouched(), options.outgoing(), options.mixins(),
-                options.reflection());
+                options.reflection(), options.annotations());
         final List<Analysis> analyses = options.all()
                 ? List.of(new WholeClasspathReferenceAnalysis(), new HierarchyAnalysis(), new MixinAnalysis(),
-                new ReflectionAnalysis())
+                new ReflectionAnalysis(), new AnnotationAnalysis())
                 : List.of(new ReferenceDiffAnalysis(), new HierarchyAnalysis(), new OutgoingAnalysis(),
-                new MixinAnalysis(), new ReflectionAnalysis());
+                new MixinAnalysis(), new ReflectionAnalysis(), new AnnotationAnalysis());
         final List<Finding> rawFindings = new ArrayList<>();
         int preexisting = 0;
         int unknown = 0;

@@ -26,6 +26,11 @@ final class AnnotationCollector extends AnnotationVisitor {
         return new AnnotationCollector(values -> sink.add(new AnnotationInfo(StringInterner.intern(desc), visible, values)));
     }
 
+    /** Collects an element's default value, which ASM visits as a single unnamed value. */
+    static AnnotationCollector forDefault(Consumer<Object> sink) {
+        return new AnnotationCollector(values -> sink.accept(values.isEmpty() ? null : values.values().iterator().next()));
+    }
+
     @Override
     public void visit(String name, Object value) {
         values.put(name, convert(value));

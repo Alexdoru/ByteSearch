@@ -101,6 +101,9 @@ final class CheckLinkageCommand implements Callable<Integer> {
             description = "Also check reflective lookups with constant arguments.")
     private boolean reflection;
 
+    @Option(names = "--annotations", description = "Also check annotation uses against the annotation types.")
+    private boolean annotations;
+
     @Option(names = "--markdown-limit", paramLabel = "<chars>", defaultValue = "60000",
             description = "Maximum size of markdown reports. Default: ${DEFAULT-VALUE}.")
     private int markdownLimit;
@@ -129,6 +132,7 @@ final class CheckLinkageCommand implements Callable<Integer> {
                 .outgoing(!noOutgoing)
                 .mixins(mixins)
                 .reflection(reflection)
+                .annotations(annotations)
                 .showDuplicates(showDuplicates)
                 .build();
         final Report report = new CheckLinkage(log).run(options);

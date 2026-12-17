@@ -47,7 +47,9 @@ final class IndexAssertions {
             info.getFields().forEach(field -> lines.add("  field " + field));
             for (final MethodInfo method : info.getMethods()) {
                 lines.add("  method " + method.name() + method.desc() + " access=" + method.access()
-                        + " annotations=" + method.annotations());
+                        + " annotations=" + method.annotations()
+                        + " parameterAnnotations=" + method.parameterAnnotations()
+                        + " default=" + method.annotationDefault());
                 for (final Reference ref : info.references(method)) {
                     lines.add("    " + ref.kind() + " " + ref.owner() + " " + ref.name() + " " + ref.desc()
                             + " op=" + ref.opcode() + " itf=" + ref.itf() + " via=" + ref.via() + " role=" + ref.role()

@@ -85,7 +85,7 @@ public final class ClassParser {
                 fact.fact().addTo(refs, collector.pool, fact.line());
             }
             collector.methods.set(i, new MethodInfo(method.owner(), method.name(), method.desc(), method.access(),
-                    method.annotations(), refs.toArray()));
+                    method.annotations(), method.parameterAnnotations(), method.annotationDefault(), refs.toArray()));
         }
     }
 
@@ -98,6 +98,13 @@ public final class ClassParser {
             return List.of();
         }
         return Arrays.stream(values).map(ClassParser::intern).toList();
+    }
+
+    private static List<List<AnnotationInfo>> copyParameterAnnotations(List<List<AnnotationInfo>> parameters) {
+        if (parameters.isEmpty()) {
+            return List.of();
+        }
+        return parameters.stream().map(List::copyOf).toList();
     }
 
     private static final class Collector extends ClassVisitor {
@@ -178,6 +185,8 @@ public final class ClassParser {
         public MethodVisitor visitMethod(int methodAccess, String methodName, String descriptor, String signature,
                                          String[] exceptions) {
             final List<AnnotationInfo> methodAnnotations = new ArrayList<>();
+            final List<List<AnnotationInfo>> parameterAnnotations = new ArrayList<>();
+            final Object[] annotationDefault = new Object[1];
             final RefTable.Builder refs = pool == null ? null : new RefTable.Builder();
             final MethodVisitor collector = new MethodVisitor(Opcodes.ASM9) {
                 @Override
@@ -186,9 +195,25 @@ public final class ClassParser {
                 }
 
                 @Override
+                public AnnotationVisitor visitParameterAnnotation(int parameter, String annotationDesc,
+                                                                  boolean visible) {
+                    while (parameterAnnotations.size() <= parameter) {
+                        parameterAnnotations.add(new ArrayList<>());
+                    }
+                    return AnnotationCollector.forAnnotation(annotationDesc, visible,
+                            parameterAnnotations.get(parameter));
+                }
+
+                @Override
+                public AnnotationVisitor visitAnnotationDefault() {
+                    return AnnotationCollector.forDefault(value -> annotationDefault[0] = value);
+                }
+
+                @Override
                 public void visitEnd() {
                     methods.add(new MethodInfo(name, intern(methodName), intern(descriptor), methodAccess,
                             methodAnnotations.isEmpty() ? List.of() : List.copyOf(methodAnnotations),
+                            copyParameterAnnotations(parameterAnnotations), annotationDefault[0],
                             refs == null ? NO_REFS : refs.toArray()));
                 }
             };

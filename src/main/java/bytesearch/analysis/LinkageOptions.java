@@ -13,12 +13,14 @@ import java.util.List;
  * @param ignorePackages  internal or dotted package prefixes not checked as consumers
  * @param outgoing        run the outgoing check (SPEC §A4.4)
  * @param reflection      run the reflection checks (SPEC §A4.6)
+ * @param annotations     run the annotation checks (SPEC §A4.11)
  * @param skipUntouched   see {@link AnalysisContext#skipUntouched()}
  */
 public record LinkageOptions(boolean all, List<String> newJars, List<String> oldJars, List<String> classpath,
                              Path index, List<String> platform, Path metadata, List<Path> configs,
                              List<String> targets, Path jdk8Rt, List<String> ignorePackages, boolean showPreexisting,
                              boolean showUnknown, boolean outgoing, boolean mixins, boolean reflection,
+                             boolean annotations,
                              boolean showDuplicates,
                              boolean skipUntouched) {
 
@@ -40,7 +42,8 @@ public record LinkageOptions(boolean all, List<String> newJars, List<String> old
         return new Builder().all(all).newJars(newJars).oldJars(oldJars).classpath(classpath).index(index)
                 .platform(platform).metadata(metadata).configs(configs).targets(targets).jdk8Rt(jdk8Rt)
                 .ignorePackages(ignorePackages).showPreexisting(showPreexisting).showUnknown(showUnknown)
-                .outgoing(outgoing).mixins(mixins).reflection(reflection).showDuplicates(showDuplicates)
+                .outgoing(outgoing).mixins(mixins).reflection(reflection).annotations(annotations)
+                .showDuplicates(showDuplicates)
                 .skipUntouched(skipUntouched);
     }
 
@@ -62,6 +65,7 @@ public record LinkageOptions(boolean all, List<String> newJars, List<String> old
         private boolean outgoing = true;
         private boolean mixins;
         private boolean reflection;
+        private boolean annotations;
         private boolean showDuplicates;
         private boolean skipUntouched = true;
 
@@ -145,6 +149,11 @@ public record LinkageOptions(boolean all, List<String> newJars, List<String> old
             return this;
         }
 
+        public Builder annotations(boolean value) {
+            annotations = value;
+            return this;
+        }
+
         public Builder showDuplicates(boolean value) {
             showDuplicates = value;
             return this;
@@ -157,8 +166,8 @@ public record LinkageOptions(boolean all, List<String> newJars, List<String> old
 
         public LinkageOptions build() {
             return new LinkageOptions(all, newJars, oldJars, classpath, index, platform, metadata, configs, targets,
-                    jdk8Rt, ignorePackages, showPreexisting, showUnknown, outgoing, mixins, reflection, showDuplicates,
-                    skipUntouched);
+                    jdk8Rt, ignorePackages, showPreexisting, showUnknown, outgoing, mixins, reflection, annotations,
+                    showDuplicates, skipUntouched);
         }
     }
 }
