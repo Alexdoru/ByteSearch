@@ -217,6 +217,7 @@ bytesearch check-linkage
   --no-outgoing                 skip the outgoing check (§A4.4)
   --mixins                      also run the Mixin checks (§A4.5); off by default
   --reflection                  also run the reflection/string heuristics (§A4.6); off by default
+  --annotations                 also run the annotation checks (§A4.12); off by default
   --forge-at                    apply Forge access transformers (§A4.11); off by default
   --fail-on error|warning|never  default error
 ```
@@ -316,7 +317,10 @@ code          e.g. MISSING_CLASS, MISSING_METHOD, MISSING_FIELD, STATIC_MISMATCH
               MIXIN_TARGET_CLASS_NOT_FOUND, MIXIN_SHADOW_TARGET_NOT_FOUND, MIXIN_TARGET_METHOD_NOT_FOUND,
               MIXIN_AT_TARGET_NOT_FOUND, MIXIN_ACCESSOR_TARGET_NOT_FOUND, OUTGOING_UNRESOLVED,
               LAMBDA_INTERFACE_MISMATCH, REFLECTION_MEMBER_MISSING, STRING_CLASS_MISSING,
-              PLATFORM_UNKNOWN
+              PLATFORM_UNKNOWN, ANNOTATION_TYPE_MISSING, ANNOTATION_TYPE_CHANGED,
+              ANNOTATION_RETENTION_CHANGED, ANNOTATION_ELEMENT_MISSING, ANNOTATION_ELEMENT_TYPE_MISMATCH,
+              ANNOTATION_ELEMENT_REQUIRED, ANNOTATION_ENUM_CONSTANT_MISSING,
+              ANNOTATION_CLASS_VALUE_MISSING (§A4.12)
 consumerArtifact, consumerVersion, consumerClass, consumerMethod, lines, sourceFile, sourceUrl
 via           how the reference was reached (DIRECT | INVOKEDYNAMIC | CONSTANT_DYNAMIC | LDC)
 preexisting   true only for findings listed by --show-preexisting
@@ -354,7 +358,7 @@ Optional, passed with `--config` (CI integrations decide where it lives, e.g. th
 - In an `ignore` entry, `code`, `consumerArtifact` and `target` are optional (absent = any). `target` uses the pattern syntax of §A7; a pattern without `#member` matches the class and all its members.
 - `severity` overrides apply to every finding with that code, except pre-existing ones.
 - `ignorePackages` adds to `--ignore-package`.
-- `reflectionApis` is read and validated now; it's used from M7 on.
+- `reflectionApis` is read and validated now; it's used from M5 on.
 - `reflectionApis` adds to the built-in JDK list (§A4.6). `classArg` is the index of the `Class` argument; `nameArgs` lists the indexes of member-name arguments, where a `String[]` argument means "any of these names". `desc` may be added to pick one overload.
 - Several `--config` files may be given and are merged in order (an ecosystem-wide config, then a repository's own).
 
@@ -396,6 +400,52 @@ public com.example.Outer$Inner                                 # the class itsel
 - The JSON report records whether `--forge-at` was on, and the number of AT files and rules applied in each World.
 - **Not modelled** (limitations): FML's class-loader transformer exclusions (classes FML never transforms other than JDK classes), and the rewrite of `invokespecial` to `invokevirtual` that FML applies inside a class whose private method an AT makes non-private (it doesn't change linkage).
 
+### A4.12 Annotation checks (opt-in: `--annotations`)
+These checks run **only when `--annotations` is given**. Without it, no `ANNOTATION_*` findings are produced.
+
+The JVM never links annotations. A broken annotation use doesn't fail when the class loads: either the reflection API ignores it without a word, or reading it throws. Frameworks that find code through annotations (event buses, dependency injection, serializers, Mixin) then stop seeing that code, or fail when they read it. ANNOTATION_ELEMENT_TYPE_MISMATCH, ANNOTATION_ELEMENT_REQUIRED, ANNOTATION_ENUM_CONSTANT_MISSING and ANNOTATION_CLASS_VALUE_MISSING are **ERROR**s, since reading the annotation throws. The other codes are **WARNING**s: they make reflection silently miss an annotation or a value, so nothing fails and the effect depends on who reads the annotation. The config file can change these severities (§A4.10).
+
+**What is checked.** Every annotation use in a consumer class whose annotation type is a target class, in OLD or NEW:
+- uses on the class, its fields, its methods and its method parameters;
+- both retentions: `RUNTIME` (read by reflection) and `CLASS` (read by bytecode tools such as Mixin or annotation scanners);
+- nested annotations and annotation arrays, recursively.
+
+Each use is compared against the annotation type in OLD and in NEW. A problem that's new in NEW is reported. A problem already present in OLD counts as pre-existing, as in §A4.2.
+
+| Code | Severity | NEW problem (absent in OLD) | What happens at runtime (`expectedRuntimeError`) |
+|---|---|---|---|
+| ANNOTATION_TYPE_MISSING | WARNING | The annotation type is gone | Silently ignored by reflection (empty) |
+| ANNOTATION_TYPE_CHANGED | WARNING | The type is no longer an annotation interface (no `ACC_ANNOTATION`) | Silently ignored by reflection (empty) |
+| ANNOTATION_RETENTION_CHANGED | WARNING | The type's retention went from `RUNTIME` to `CLASS`/`SOURCE` | Invisible to reflection (empty) |
+| ANNOTATION_ELEMENT_MISSING | WARNING | The use sets element `x`, and NEW has no method `x()` | The value is silently dropped (empty) |
+| ANNOTATION_ELEMENT_TYPE_MISMATCH | **ERROR** | The stored value's kind doesn't match `x()`'s return type in NEW | `java.lang.annotation.AnnotationTypeMismatchException` |
+| ANNOTATION_ELEMENT_REQUIRED | **ERROR** | The use doesn't set `x`, and `x()` has no default in NEW | `java.lang.annotation.IncompleteAnnotationException` |
+| ANNOTATION_ENUM_CONSTANT_MISSING | **ERROR** | An enum value names a target enum constant that's gone in NEW | `java.lang.EnumConstantNotPresentException` |
+| ANNOTATION_CLASS_VALUE_MISSING | **ERROR** | A `Class` value names a target class that's gone in NEW | `java.lang.TypeNotPresentException` |
+
+- **Matching value kinds to element types:**
+  - a primitive, `String` or `Class` matches the same type;
+  - an enum constant matches the same enum type;
+  - a nested annotation matches the same annotation type;
+  - an array matches an array of a matching component type. A single value counts as a one-element array, as javac allows.
+- **Annotation types the consumer declares itself:** their `default` values are checked like uses, for the two `…_MISSING` value codes.
+- **Location:** a finding's `consumerMethod` is the annotated method, or the method whose parameter is annotated. It's empty for class and field annotations, and the message names the annotated element (e.g. `on field c/User.handler`). Annotations have no line numbers.
+
+**Whole-classpath mode (`--all`).** Only these are reported, for annotation types found on the classpath:
+- ANNOTATION_ELEMENT_MISSING
+- ANNOTATION_ELEMENT_TYPE_MISMATCH
+- ANNOTATION_ELEMENT_REQUIRED
+- ANNOTATION_ENUM_CONSTANT_MISSING
+- ANNOTATION_CLASS_VALUE_MISSING
+
+ANNOTATION_TYPE_MISSING has no non-diff form. Annotation types that are intentionally absent at runtime are common, e.g. compile-only nullness or tooling annotations. A missing type is never an error, so reporting each one would only add noise.
+
+**Limitations (v1):**
+- type annotations (`RuntimeVisibleTypeAnnotations`) aren't checked;
+- repeatable-annotation containers are checked as ordinary annotations;
+- `@Target` changes aren't checked, because the runtime doesn't enforce them;
+- string values that name classes or members are left to §A4.6.
+
 ---
 
 ## A5. Mixin metadata extraction
@@ -425,13 +475,13 @@ Other benefits:
 The index file is the serialized index of a World (§A3.4): every classpath artifact plus platform artifacts. It must hold **everything any analysis needs from classpath/consumer artifacts**, and nothing that's only needed from the target's old/new jars (those are always parsed from jars):
 - **Header:** `formatVersion` (integer, bumped on any incompatible change), `toolVersion`, creation time, the metadata file's `label` and `version`.
 - **Artifacts:** `name`, `version`, `sourceUrlTemplate`, `attributes`, `filename`, `sha256`, origin (outer/nested jar), and the metadata `missing` list so reports can say what wasn't checked.
-- **Classes:** name, access, super, interfaces, source file, nest host/members, and the class-level annotations analyses use (at least `@Mixin`, `@Pseudo`).
-- **Members:** fields and methods with name, descriptor and access flags; the method annotations analyses use (Mixin/MixinExtras annotations with all their attributes, §A5).
+- **Classes:** name, access, super, interfaces, source file, nest host/members, and every class-level annotation (visible and invisible) with all its values.
+- **Members:** fields and methods with name, descriptor and access flags, and every field, method and method parameter annotation (visible and invisible) with all its values. For each method of an annotation interface, whether it has a default (`AnnotationDefault`), and the default value (§A4.12).
 - **References** per method: kind, owner, name, desc, opcode, `itf` flag, line numbers. That's also enough to evaluate `@At(INVOKE/FIELD/NEW)` against classpath method bodies for the outgoing mixin check, since `@At` matching only needs those instructions. Method bodies themselves aren't stored.
-- **Mixin data and reflection facts are always stored**, even though their checks are opt-in, so `--mixins`/`--reflection` work against any index file.
+- **Annotation data, Mixin data and reflection facts are always stored**, even though their checks are opt-in, so `--annotations`/`--mixins`/`--reflection` work against any index file.
 - **Mixin refmap mappings** per artifact (§A5): mixin class → annotation string → remapped string.
 - **Forge access transformer rules** (§A4.11) are always stored too, parsed, per top-level artifact (with their AT file name and line), so `--forge-at` works against any index file. Adding them bumps `formatVersion` (M4).
-- **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. (Configs given later to `check-linkage` can only use facts the index has; document this.) Until M7 implements the heuristics, no facts are extracted; the header already records the `reflectionApis` the index was built with, and M7 bumps `formatVersion`.
+- **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. (Configs given later to `check-linkage` can only use facts the index has; document this.) Until M5 implements the heuristics, no facts are extracted; the header already records the `reflectionApis` the index was built with, and M5 bumps `formatVersion`.
 - **String constants** per artifact, deduplicated, with locations (for `search --strings` and §A4.6). They're stored as the STRING_CONSTANT references of each method (so with class, method and line), and each string is stored once per artifact in its string pool.
 
 ### A6.3 Format
@@ -525,9 +575,10 @@ This lists every member of the target artifact used by other artifacts (with cou
    - pre-existing breakage (must be suppressed unless `--show-preexisting`)
    - `--all` mode on a classpath with known broken references
    - each Mixin case in §A4.5, including `@Pseudo`, `require = 0`, `@At(INVOKE)` target removed from method body, accessor name derivation
+   - each `ANNOTATION_*` code (§A4.12), with RUNTIME and CLASS retention: a removed element still set by a consumer, an element that loses its default, an enum constant removed while a consumer uses it; `--all` doesn't report a missing compile-only annotation type
    - outgoing reference to a missing member of a classpath artifact
    - reflection heuristics, with the built-in JDK APIs and with a `reflectionApis` entry from a config file
-   - the same broken mixin and reflection fixtures produce **no** `MIXIN_*` / `REFLECTION_*` / `STRING_CLASS_MISSING` findings without `--mixins` / `--reflection`, and do with them
+   - the same broken mixin, reflection and annotation fixtures produce **no** `MIXIN_*` / `REFLECTION_*` / `STRING_CLASS_MISSING` / `ANNOTATION_*` findings without `--mixins` / `--reflection` / `--annotations`, and do with them
    - Forge access transformers (§A4.11), with fixture jars whose manifest has `FMLAT` and an AT file under `META-INF/`:
      - private field / method / class made public by an AT: no finding with `--forge-at`, ILLEGAL_ACCESS without it
      - `-f` on a final field a consumer writes, on a final class a consumer extends, on a final method a consumer overrides
@@ -678,9 +729,11 @@ java -jar bytesearch.jar search --classpath "<instance>/.minecraft/mods/**" --re
 2. **M2:** hierarchy checks, outgoing check, `--all` mode, Mixin extraction + Mixin checks, markdown report, config file.
 3. **M3:** index file (`index`, reader, `index-info`, info JSON), generic example workflow, README.
 4. **M4:** Forge access transformers (`--forge-at`, §A4.11): `FMLAT` discovery and AT parsing, effective-access overlay used by every check, AT rules in the index file (`formatVersion` bump), fixture tests.
-5. **M5:** GTNH integration: platform-classes investigation, `make-metadata.py`, `bytesearch-gtnh.json`, daily build steps, PR workflows (incl. baseline caching and PR comment), GTNH README.
-6. **M6:** `search` and `usages`.
-7. **M7:** reflection/string heuristics, performance pass.
+5. **M5:** reflection/string heuristics.
+6. **M6:** annotation checks (`--annotations`, §A4.12): parameter annotations and annotation defaults in the model and the index file (`formatVersion` bump), fixture tests.
+7. **M7:** performance pass.
+8. **M8:** GTNH integration: platform-classes investigation, `make-metadata.py`, `bytesearch-gtnh.json`, daily build steps, PR workflows (incl. baseline caching and PR comment), GTNH README.
+9. **M9:** `search` and `usages`.
 
 Each milestone ends with passing tests and an updated README.
 

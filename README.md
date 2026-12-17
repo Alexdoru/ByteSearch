@@ -126,7 +126,7 @@ run: lowering a code to `INFO` keeps it in the report without failing the defaul
 *from* them are not reported. It adds to `--ignore-package`. The match is a plain string prefix, so end a package with
 `/` (`com/google/`, not `com/google`) to avoid also matching `com/googlex/`.
 
-**`reflectionApis`**: reflection helper methods for the reflection heuristics (M7), added to the built-in JDK list.
+**`reflectionApis`**: reflection helper methods for the reflection heuristics (M5), added to the built-in JDK list.
 `classArg` is the index of the method's `Class` argument, `nameArgs` the indexes of its member-name arguments, and an
 optional `desc` picks one overload. Entries are validated now but not used yet. When checking with `--index`, pass
 these configs to the `index` command too: facts are extracted when indexing, so a config given only to
@@ -176,7 +176,7 @@ java -jar bytesearch-<version>-all.jar check-linkage --index deps.bsindex --new 
   `artifacts`, `missing`) for workflows that publish and download index files. `index-info --json` prints the same.
 - An index file can only be read by a ByteSearch version with the same index format. Otherwise ByteSearch exits with
   code 2 and names the version that wrote the file, so CI should run the `toolVersion` from the info JSON.
-- `reflectionApis` facts for the reflection heuristics (M7) will be stored at index time: config files given later to
+- `reflectionApis` facts for the reflection heuristics (M5) will be stored at index time: config files given later to
   `check-linkage` can only use facts the index has.
 
 Measured on 248 jars from a Gradle cache (1.3 GB, 328,802 classes): the index is 135.5 MB and takes 6 s to build, and
