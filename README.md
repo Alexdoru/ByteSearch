@@ -15,20 +15,39 @@ It can also check a whole classpath (`--all`). Reports come as text, markdown or
 findings or change their severity. A classpath can be indexed once into an index file, so CI runs read one file
 instead of hundreds of jars. `search` comes in a later milestone.
 
-## Commands
+## Contents
+
+- [1. Commands](#1-commands)
+- [2. Command reference](#2-command-reference)
+  - [2.1. Command: `check-linkage`](#21-command-check-linkage)
+    - [2.1.1. Whole classpath](#211-whole-classpath)
+    - [2.1.2. Config file](#212-config-file)
+    - [2.1.3. Self-consistency check](#213-self-consistency-check)
+  - [2.2. Command: `index`](#22-command-index)
+  - [2.3. Command: `index-info`](#23-command-index-info)
+- [3. Finding codes](#3-finding-codes)
+  - [3.1. References](#31-references)
+  - [3.2. Class hierarchies](#32-class-hierarchies)
+  - [3.3. Outgoing references](#33-outgoing-references)
+  - [3.4. Mixins (`--mixins`)](#34-mixins---mixins)
+  - [3.5. Reflection (`--reflection`)](#35-reflection---reflection)
+  - [3.6. Annotations (`--annotations`)](#36-annotations---annotations)
+- [4. CI](#4-ci)
+
+## 1. Commands
 
 | Command | Description |
 |---|---|
-| [`check-linkage`](#check-linkage) | Reports references from other artifacts that a change to one artifact newly breaks, or with `--all`, everything already broken on a classpath. |
-| [`index`](#index) | Indexes a classpath and platform classes into one `.bsindex` file for `check-linkage --index`. |
-| [`index-info`](#index-info) | Prints an index file's header and artifacts, with versions and sizes. |
+| [`check-linkage`](#21-command-check-linkage) | Reports references from other artifacts that a change to one artifact newly breaks, or with `--all`, everything already broken on a classpath. |
+| [`index`](#22-command-index) | Indexes a classpath and platform classes into one `.bsindex` file for `check-linkage --index`. |
+| [`index-info`](#23-command-index-info) | Prints an index file's header and artifacts, with versions and sizes. |
 
 Commands are run as `java -jar bytesearch-<version>-all.jar <command> [options]`. Every command also takes
 `-h`/`--help` and `-V`/`--version`.
 
-## Command reference
+## 2. Command reference
 
-### check-linkage
+### 2.1. Command: `check-linkage`
 
 ```
 java -jar bytesearch-<version>-all.jar check-linkage \
@@ -41,37 +60,62 @@ java -jar bytesearch-<version>-all.jar check-linkage \
   [--format text|markdown|json [--output <file>]]...
 ```
 
-| Option | Argument | Default | Description |
-|---|---|---|---|
-| `--new` | `<jar\|dir>...` | | The changed artifact as built by the change. The classpath artifact it replaces is found by shared class names (or named with `--target`) and removed from the classpath. Required unless `--all` is given. |
-| `--old` | `<jar\|dir>...` | target artifact on the classpath | The same artifact before the change. |
-| `--all` | | | Check the whole classpath instead of a change (see [Whole classpath](#whole-classpath)). Excludes `--new`, `--old` and `--target`. |
-| `--classpath`, `-cp` | `<jar\|dir>...` | | The other artifacts. A directory is scanned non-recursively, `dir/**` recursively. Jars nested in jars are checked too. With `--index`, these jars replace the index artifacts with the same name. |
-| `--index` | `<file>` | | An index file (see [`index`](#index)) instead of, or together with, `--classpath`. |
-| `--platform` | `<jar\|dir>...` | | Classes the runtime provides that aren't on the classpath. Without them, references that reach such classes can only be reported as warnings. |
-| `--target` | `<name>` | auto-detected | Artifact name of the changed artifact on the classpath. Repeatable. |
-| `--metadata` | `<file>` | | Metadata file for the `--classpath` jars. |
-| `--config` | `<file>...` | | Config files (`bytesearch.json`), merged in order (see [Config file](#config-file)). |
-| `--jdk8-rt` | `<rt.jar>` | | A Java 8 `rt.jar`, consulted after the running JVM's classes. |
-| `--ignore-package` | `<prefix>` | | Package prefix whose classes are not checked as consumers (e.g. shaded libraries). Repeatable. |
-| `--mixins` | | off | Also check Mixins (SpongePowered Mixin, MixinExtras) that target the changed artifact, and the changed artifact's own mixins into others. |
-| `--reflection` | | off | Also check reflective lookups (`Class.forName`, `getDeclaredField`, `MethodHandles.Lookup.findVirtual`, ... and the helpers in `reflectionApis`) whose class and names are constants. Other strings are not checked, even if they look like class names. A removed class, field or method they look up is an ERROR (`REFLECTION_CLASS_MISSING`, `REFLECTION_FIELD_MISSING`, `REFLECTION_METHOD_MISSING`). |
-| `--annotations` | | off | Also check annotation uses (on classes, fields, methods and parameters, nested ones included) against the annotation types, enums and classes they name. Reading the annotation would throw for a value of the wrong type, a required element that isn't set, or a removed enum constant or class: these are ERRORs (`ANNOTATION_ELEMENT_TYPE_MISMATCH`, `ANNOTATION_ELEMENT_REQUIRED`, `ANNOTATION_ENUM_CONSTANT_MISSING`, `ANNOTATION_CLASS_VALUE_MISSING`). Changes that make reflection silently miss an annotation or a value are WARNINGs (`ANNOTATION_TYPE_MISSING`, `ANNOTATION_TYPE_CHANGED`, `ANNOTATION_RETENTION_CHANGED`, `ANNOTATION_ELEMENT_MISSING`). |
-| `--no-outgoing` | | | Skip the check of references from the changed artifact into other artifacts. |
-| `--show-preexisting` | | off | Also list problems that already existed with the old version (counted either way). |
-| `--show-unknown` | | off | With `--all`, also list references that couldn't be decided. |
-| `--show-ignored` | | off | Also list findings ignored by the config file in text and markdown reports (counted either way; always in JSON). |
-| `--show-duplicate` | | off | Print packages defined by several artifacts. |
-| `--format` | `text\|markdown\|json` | `text` | Output format. `--format`/`--output` pairs may be repeated to write several reports, e.g. `--format markdown --output report.md --format json --output report.json`. |
-| `--output` | `<file>` | standard output | File for the preceding `--format`. |
-| `--markdown-limit` | `<chars>` | `60000` | Maximum size of markdown reports (the default fits a GitHub comment). |
-| `--fail-on` | `error\|warning\|never` | `error` | Lowest severity that makes the exit code 1. |
+```
+--new <jar|dir>...            the changed artifact as built by the change; required unless --all is given
+--old <jar|dir>...            the same artifact before the change; default: the target artifact on the classpath
+--all                         check the whole classpath instead of a change (see Whole classpath);
+                              excludes --new, --old and --target
+--classpath, -cp <jar|dir>... the other artifacts; a directory is scanned non-recursively, dir/** recursively
+--index <file>                an index file (see index) instead of, or together with, --classpath
+--platform <jar|dir>...       classes the runtime provides that aren't on the classpath
+--target <name>               artifact name of the changed artifact on the classpath; repeatable;
+                              auto-detected if omitted
+--metadata <file>             metadata file for the --classpath jars
+--config <file>...            config files (bytesearch.json), merged in order (see Config file)
+--jdk8-rt <rt.jar>            a Java 8 rt.jar, consulted after the running JVM's classes
+--ignore-package <prefix>     package prefix whose classes are not checked as consumers (e.g. shaded
+                              libraries); repeatable
+--mixins                      also check Mixins into and out of the changed artifact; off by default
+--reflection                  also check reflective lookups whose class and names are constants; off by default
+--annotations                 also check annotation uses; off by default
+--no-outgoing                 skip the check of references from the changed artifact into other artifacts
+--show-preexisting            also list problems that already existed with the old version
+--show-unknown                with --all, also list references that couldn't be decided
+--show-ignored                also list findings ignored by the config file in text and markdown reports
+--show-duplicate              print packages defined by several artifacts
+--format text|markdown|json   output format, default text (repeatable with --output <file> per format)
+--output <file>               file for the preceding --format, default standard output
+--markdown-limit <chars>      maximum size of markdown reports, default 60000 (fits a GitHub comment)
+--fail-on error|warning|never lowest severity that makes the exit code 1, default error
+```
+
+- The classpath artifact that `--new` replaces is found by shared class names (or named with `--target`) and removed
+  from the classpath.
+- Jars nested in jars are checked too. With both `--index` and `--classpath`, a jar replaces the index artifacts with
+  the same name. See [Whole classpath](#211-whole-classpath), [Config file](#212-config-file) and
+  [`index`](#22-command-index).
+- Without `--platform`, references that reach classes the runtime provides can only be reported as warnings.
+- `--mixins` checks the Mixins (SpongePowered Mixin, MixinExtras) that target the changed artifact, and the changed
+  artifact's own mixins into others.
+- `--reflection` checks `Class.forName`, `getDeclaredField`, `MethodHandles.Lookup.findVirtual`, ... and the helpers
+  in `reflectionApis`. Other strings are not checked, even if they look like class names. A removed class, field or
+  method they look up is an ERROR (`REFLECTION_CLASS_MISSING`, `REFLECTION_FIELD_MISSING`,
+  `REFLECTION_METHOD_MISSING`).
+- `--annotations` checks annotation uses (on classes, fields, methods and parameters, nested ones included) against
+  the annotation types, enums and classes they name. Reading the annotation would throw for a value of the wrong
+  type, a required element that isn't set, or a removed enum constant or class: these are ERRORs
+  (`ANNOTATION_ELEMENT_TYPE_MISMATCH`, `ANNOTATION_ELEMENT_REQUIRED`, `ANNOTATION_ENUM_CONSTANT_MISSING`,
+  `ANNOTATION_CLASS_VALUE_MISSING`). Changes that make reflection silently miss an annotation or a value are WARNINGs
+  (`ANNOTATION_TYPE_MISSING`, `ANNOTATION_TYPE_CHANGED`, `ANNOTATION_RETENTION_CHANGED`, `ANNOTATION_ELEMENT_MISSING`).
+- Pre-existing, unknown and ignored findings are counted either way; ignored findings are always listed in JSON.
+- To write several reports, repeat `--format`/`--output` pairs, e.g.
+  `--format markdown --output report.md --format json --output report.json`.
 
 Timings per phase are always printed to standard error.
 
 Exit codes: `0` no failing findings, `1` failing findings, `2` usage or internal error.
 
-#### Whole classpath
+#### 2.1.1. Whole classpath
 
 ```
 java -jar bytesearch-<version>-all.jar check-linkage --all --classpath "path/to/jars/**" [--mixins] [--reflection] [--annotations] [--show-unknown]
@@ -80,7 +124,7 @@ java -jar bytesearch-<version>-all.jar check-linkage --all --classpath "path/to/
 lists everything that's already broken in a set of jars. References that can't be decided (for example into classes
 that aren't on the classpath) are counted as unknown, and listed with `--show-unknown`.
 
-#### Config file
+#### 2.1.2. Config file
 
 A config file (conventionally `bytesearch.json`, e.g. at the root of the repository being checked) tunes what
 `check-linkage` reports without changing the command line. It's used to:
@@ -152,7 +196,7 @@ and `reflectionApis` are concatenated, and for `severity` the later file wins. A
 ecosystem-wide config first, then the repository's own. An unreadable file, an unknown code or severity, or an invalid
 pattern exits with code 2.
 
-#### Self-consistency check
+#### 2.1.3. Self-consistency check
 
 Running with the same jar as `--old` and `--new` over a real classpath must report zero errors:
 
@@ -161,7 +205,7 @@ java -jar bytesearch-<version>-all.jar check-linkage -cp path/to/jars \
   --new path/to/jars/some-artifact.jar --old path/to/jars/some-artifact.jar --mixins
 ```
 
-### index
+### 2.2. Command: `index`
 
 Parsing a few hundred jars in every CI run is slow, so a classpath (and its platform classes) can be indexed once into
 a single `.bsindex` file:
@@ -172,14 +216,14 @@ java -jar bytesearch-<version>-all.jar index --classpath "path/to/jars/**" [--pl
 java -jar bytesearch-<version>-all.jar check-linkage --index deps.bsindex --new build/libs/my-artifact.jar
 ```
 
-| Option | Argument | Default | Description |
-|---|---|---|---|
-| `--classpath`, `-cp` | `<jar\|dir>...` | | Required. The jars to index. A directory is scanned non-recursively, `dir/**` recursively. |
-| `--platform` | `<jar\|dir>...` | | Classes the runtime provides that aren't part of the classpath. |
-| `--metadata` | `<file>` | | Metadata file for the `--classpath` jars. |
-| `--config` | `<file>...` | | Config files whose `reflectionApis` are extracted into the index. |
-| `--out` | `<file>` | | Required. The index file to write. |
-| `--info-out` | `<file>` | | Also write the index file's info JSON. |
+```
+--classpath, -cp <jar|dir>... the jars to index; required; a directory is scanned non-recursively, dir/** recursively
+--platform <jar|dir>...       classes the runtime provides that aren't part of the classpath
+--metadata <file>             metadata file for the --classpath jars
+--config <file>...            config files whose reflectionApis are extracted into the index
+--out <file>                  the index file to write; required
+--info-out <file>             also write the index file's info JSON
+```
 
 - The index is always built from scratch from the given jars.
 - The index holds everything the checks need from the classpath, including Mixin and annotation data, so `--mixins`
@@ -197,22 +241,113 @@ java -jar bytesearch-<version>-all.jar check-linkage --index deps.bsindex --new 
 Measured on 248 jars from a Gradle cache (1.3 GB, 328,802 classes): the index is 135.5 MB and takes 6 s to build, and
 loading it takes 0.9 s instead of 3.6 s for parsing the jars.
 
-### index-info
+### 2.3. Command: `index-info`
 
 ```
 java -jar bytesearch-<version>-all.jar index-info deps.bsindex [--json]
 ```
 
-| Option | Argument | Default | Description |
-|---|---|---|---|
-| `<index file>` | | | Required. The index file to describe. |
-| `--json` | | off | Print the info JSON (as written by `index --info-out`) instead. |
+```
+<index file>                  the index file to describe; required
+--json                        print the info JSON (as written by index --info-out) instead; off by default
+```
 
 Without `--json`, it prints the index format version, the ByteSearch version that wrote the file and when, the
 classpath label and version, the missing artifacts, and one line per artifact with its role (classpath or platform),
 class count, size and origin.
 
-## CI
+## 3. Finding codes
+
+Every finding has a code and a severity:
+- **ERROR**: the code fails at runtime; the report names the error it throws. Makes the exit code 1 by default.
+- **WARNING**: probably a problem, but nothing fails for certain. Makes the exit code 1 only with `--fail-on warning`.
+- **INFO**: for information only. Never affects the exit code.
+
+The severities below are the defaults; the config file's `severity` changes them per code (see
+[Config file](#212-config-file)). When checking a change, only problems that are new with the new version are reported;
+problems that already existed are listed as INFO with `--show-preexisting`. With `--all`, every problem on the classpath
+is reported.
+
+### 3.1. References
+
+Every reference in the other artifacts: calls, field accesses, type uses, method handles, invokedynamic and
+ConstantDynamic.
+
+| Code | Severity | Reported when |
+|---|---|---|
+| `MISSING_CLASS` | ERROR | A referenced class, or a class needed to resolve the reference (such as a superclass), doesn't exist. |
+| `MISSING_METHOD` | ERROR | A called method doesn't exist with that name and descriptor. |
+| `MISSING_FIELD` | ERROR | An accessed field doesn't exist with that name and type. |
+| `STATIC_MISMATCH` | ERROR | A method or field is static but accessed as an instance member, or the other way around. |
+| `ITF_MISMATCH` | ERROR | A member is referenced as a class member but its owner is an interface, or the other way around. |
+| `ILLEGAL_ACCESS` | ERROR | A class or member isn't accessible from the referring class (e.g. it became private or package-private). |
+| `FINAL_FIELD_WRITE` | ERROR | A final field is written from another class. |
+| `ABSTRACT_INSTANTIATION` | ERROR | A class instantiated with `new` is abstract or an interface. |
+| `CLASS_INTERFACE_MISMATCH` | ERROR | A superclass is an interface, or an implemented interface is a class. |
+| `LAMBDA_INTERFACE_MISMATCH` | ERROR | A functional interface implemented by a lambda or method reference no longer has the method the lambda implements, has a new abstract method, or is no longer an interface. |
+| `PLATFORM_UNKNOWN` | WARNING | A member is no longer found in the changed artifact, and the lookup reached a class that isn't on the classpath or platform, so the member may still exist there. `--platform` turns this into a definite answer. With `--all`, references that can't be decided are INFO findings, listed with `--show-unknown`. |
+
+### 3.2. Class hierarchies
+
+Classes in the other artifacts that extend or implement classes of the changed artifact.
+
+| Code | Severity | Reported when |
+|---|---|---|
+| `FINAL_CLASS_EXTENDED` | ERROR | A class extends a final class. |
+| `FINAL_METHOD_OVERRIDDEN` | ERROR | A method overrides a final method. |
+| `ABSTRACT_NOT_IMPLEMENTED` | ERROR | A concrete class doesn't implement an abstract method it inherits (an abstract class method, or an interface method without a default). |
+| `OVERRIDE_LOST` | WARNING | A method no longer overrides the method it overrode with the old version, because that method changed its descriptor or was removed. Not reported with `--all`. |
+
+### 3.3. Outgoing references
+
+References from the changed artifact into the other artifacts.
+
+| Code | Severity | Reported when |
+|---|---|---|
+| `OUTGOING_UNRESOLVED` | ERROR | A reference from the changed artifact into another classpath artifact doesn't resolve, e.g. because the change was compiled against a newer version of a dependency. The message starts with the underlying code (e.g. `MISSING_METHOD:`). With `--mixins`, this also covers the changed artifact's own mixins into other artifacts. With `--all`, these are reported with the reference codes instead. |
+
+### 3.4. Mixins (`--mixins`)
+
+Mixins in the other artifacts that target the changed artifact.
+
+| Code | Severity | Reported when |
+|---|---|---|
+| `MIXIN_TARGET_CLASS_NOT_FOUND` | ERROR, WARNING for `@Pseudo` mixins | A mixin's target class doesn't exist. |
+| `MIXIN_SHADOW_TARGET_NOT_FOUND` | ERROR | A `@Shadow` field or method isn't in the target class or its supertypes. |
+| `MIXIN_OVERWRITE_TARGET_NOT_FOUND` | ERROR | An `@Overwrite` method isn't in the target class. |
+| `MIXIN_ACCESSOR_TARGET_NOT_FOUND` | ERROR | The field or method of an `@Accessor` or `@Invoker` is missing or has an incompatible type. |
+| `MIXIN_TARGET_METHOD_NOT_FOUND` | ERROR, WARNING with `require = 0` | The method selectors of an injector (`@Inject`, `@Redirect`, `@WrapOperation`, ...) match no method in the target class. |
+| `MIXIN_AT_TARGET_NOT_FOUND` | ERROR, WARNING with `require = 0` | An injector's `@At` (`INVOKE`, `INVOKE_ASSIGN`, `INVOKE_STRING`, `FIELD` or `NEW`) matches no instruction in the target method, taking `opcode` and `ordinal` into account. |
+| `MIXIN_SELECTOR_INVALID` | INFO | A selector can't be parsed. Always reported, even when it isn't new. |
+
+Members annotated `@Dynamic` get none of the `..._NOT_FOUND` findings except `MIXIN_TARGET_CLASS_NOT_FOUND`.
+
+### 3.5. Reflection (`--reflection`)
+
+Reflective lookups in the other artifacts whose class and names are constants.
+
+| Code | Severity | Reported when |
+|---|---|---|
+| `REFLECTION_CLASS_MISSING` | ERROR | A class lookup (`Class.forName`, ...) names a class that doesn't exist (with several names, none of them exists). |
+| `REFLECTION_FIELD_MISSING` | ERROR | A field lookup (`getField`, `getDeclaredField`, `Lookup.findGetter`, ...) names a field that doesn't exist in its class. |
+| `REFLECTION_METHOD_MISSING` | ERROR | A method or constructor lookup (`getMethod`, `getDeclaredConstructor`, `Lookup.findVirtual`, ...) names one that doesn't exist in its class. |
+
+### 3.6. Annotations (`--annotations`)
+
+Annotation uses in the other artifacts, against the annotation types, enums and classes they name.
+
+| Code | Severity | Reported when |
+|---|---|---|
+| `ANNOTATION_TYPE_MISSING` | WARNING | The annotation type doesn't exist. Reflection silently ignores the annotation. |
+| `ANNOTATION_TYPE_CHANGED` | WARNING | The type is no longer an annotation interface. Reflection silently ignores the annotation. |
+| `ANNOTATION_RETENTION_CHANGED` | WARNING | The type's retention went from `RUNTIME` to `CLASS` or `SOURCE`, so reflection no longer sees the annotation. Not reported with `--all`. |
+| `ANNOTATION_ELEMENT_MISSING` | WARNING | The use sets an element the annotation type no longer has. Its value is silently dropped. |
+| `ANNOTATION_ELEMENT_TYPE_MISMATCH` | ERROR | The stored value doesn't match the element's type. |
+| `ANNOTATION_ELEMENT_REQUIRED` | ERROR | The use doesn't set an element that has no default. |
+| `ANNOTATION_ENUM_CONSTANT_MISSING` | ERROR | An enum value names an enum constant that doesn't exist. |
+| `ANNOTATION_CLASS_VALUE_MISSING` | ERROR | A `Class` value names a class that doesn't exist. |
+
+## 4. CI
 
 [`examples/github-actions/check-linkage.yml`](examples/github-actions/check-linkage.yml) is a generic
 GitHub Actions workflow: it builds the pull request and its base branch, downloads a published index file and the
