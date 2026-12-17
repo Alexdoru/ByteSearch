@@ -5,6 +5,8 @@ import bytesearch.config.ConfigLoader;
 import bytesearch.core.load.ArtifactLoader;
 import bytesearch.core.load.Diagnostics;
 import bytesearch.core.load.JarInputs;
+import bytesearch.core.load.ReflectionApi;
+import bytesearch.core.load.ReflectionApis;
 import bytesearch.core.load.UsageException;
 import bytesearch.core.model.Artifact;
 import bytesearch.metadata.MetadataFile;
@@ -62,10 +64,11 @@ public final class IndexBuilder {
         final MetadataFile metadata = options.metadata() == null
                 ? MetadataFile.EMPTY
                 : MetadataLoader.read(options.metadata());
-        final String reflectionApis = new Gson().toJson(ConfigLoader.load(options.configs()).reflectionApis());
+        final List<ReflectionApi> customApis = ConfigLoader.load(options.configs()).reflectionApis();
+        final String reflectionApis = new Gson().toJson(customApis);
 
         long phase = System.nanoTime();
-        final ArtifactLoader loader = new ArtifactLoader(diagnostics);
+        final ArtifactLoader loader = new ArtifactLoader(diagnostics, ReflectionApis.withCustom(customApis));
         final List<Artifact> classpath = loader.loadAll(JarInputs.expand(options.classpath()));
         final List<Artifact> platform = loader.loadAll(JarInputs.expand(options.platform()));
         final List<Artifact> classpathAll = new ArrayList<>();

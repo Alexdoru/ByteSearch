@@ -122,6 +122,29 @@ class IndexCliTest {
     }
 
     @Test
+    void reflectionApisMustHaveBeenIndexed() throws Exception {
+        final Scenario scenario = brokenScenario();
+        final Path config = dir.resolve("bytesearch.json");
+        Files.writeString(config, """
+                { "reflectionApis": [ { "owner": "lib/Reflect", "name": "findField", "kind": "field",
+                                        "classArg": 0, "nameArgs": [1] } ] }
+                """);
+        final Path withoutApi = index(scenario);
+        final Result refused = cli("check-linkage", "--index", withoutApi.toString(), "--new",
+                scenario.newJar().toString(), "--reflection", "--config", config.toString());
+        assertEquals(2, refused.exitCode(), refused.err());
+        assertTrue(refused.err().contains("was built without the reflectionApis lib/Reflect.findField"),
+                refused.err());
+        assertEquals(1, cli("check-linkage", "--index", withoutApi.toString(), "--new",
+                scenario.newJar().toString(), "--config", config.toString()).exitCode());
+
+        final Path withApi = index(scenario, "--config", config.toString());
+        final Result checked = cli("check-linkage", "--index", withApi.toString(), "--new",
+                scenario.newJar().toString(), "--reflection", "--config", config.toString());
+        assertEquals(1, checked.exitCode(), checked.err());
+    }
+
+    @Test
     void unreadableIndexFilesExitTwo() throws Exception {
         final Scenario scenario = brokenScenario();
         final Path index = index(scenario);

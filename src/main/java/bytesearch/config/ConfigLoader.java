@@ -1,6 +1,8 @@
 package bytesearch.config;
 
+import bytesearch.core.load.ReflectionApi;
 import bytesearch.core.load.UsageException;
+import bytesearch.core.model.ReflectionLookup;
 import bytesearch.core.pattern.MemberPattern;
 import bytesearch.report.FindingCode;
 import bytesearch.report.Severity;
@@ -28,7 +30,7 @@ public final class ConfigLoader {
         final List<Config.IgnoreRule> ignore = new ArrayList<>();
         final Map<FindingCode, Severity> severity = new LinkedHashMap<>();
         final List<String> ignorePackages = new ArrayList<>();
-        final List<Config.ReflectionApi> reflectionApis = new ArrayList<>();
+        final List<ReflectionApi> reflectionApis = new ArrayList<>();
         for (final Path file : files) {
             final RawConfig raw = read(file);
             if (raw.ignore != null) {
@@ -44,12 +46,7 @@ public final class ConfigLoader {
             }
             if (raw.reflectionApis != null) {
                 for (final RawReflectionApi api : raw.reflectionApis) {
-                    if (api.owner == null || api.name == null) {
-                        throw new UsageException(file + ": reflectionApis entries need \"owner\" and \"name\"");
-                    }
-                    reflectionApis.add(new Config.ReflectionApi(api.owner.replace('.', '/'), api.name, api.desc,
-                            api.classArg == null ? -1 : api.classArg,
-                            api.nameArgs == null ? List.of() : api.nameArgs));
+                    reflectionApis.add(toApi(file, api));
                 }
             }
         }
@@ -74,6 +71,38 @@ public final class ConfigLoader {
         }
         return new Config.IgnoreRule(entry.code == null ? null : code(file, entry.code), entry.consumerArtifact,
                 target, entry.reason);
+    }
+
+    private static ReflectionApi toApi(Path file, RawReflectionApi api) {
+        if (api.owner == null || api.name == null || api.kind == null) {
+            throw new UsageException(file + ": reflectionApis entries need \"owner\", \"name\" and \"kind\"");
+        }
+        final String where = file + ": reflectionApis entry " + api.owner + "." + api.name;
+        if (api.nameArgs == null || api.nameArgs.isEmpty() || api.nameArgs.stream().anyMatch(i -> i == null || i < 0)) {
+            throw new UsageException(where + " needs \"nameArgs\" with argument indexes");
+        }
+        final ReflectionLookup lookup = switch (api.kind) {
+            case "class" -> ReflectionLookup.CLASS;
+            case "field" -> Boolean.TRUE.equals(api.declared)
+                    ? ReflectionLookup.DECLARED_FIELD : ReflectionLookup.FIELD;
+            case "method" -> Boolean.TRUE.equals(api.declared)
+                    ? ReflectionLookup.DECLARED_METHOD : ReflectionLookup.METHOD;
+            default -> throw new UsageException(where + ": \"kind\" must be class, field or method, not " + api.kind);
+        };
+        if (lookup == ReflectionLookup.CLASS) {
+            if (api.classArg != null || api.declared != null || api.paramTypesArg != null) {
+                throw new UsageException(where + ": \"classArg\", \"declared\" and \"paramTypesArg\" don't apply to"
+                        + " kind class");
+            }
+        } else if (api.classArg == null || api.classArg < 0) {
+            throw new UsageException(where + " needs \"classArg\", the index of its Class argument");
+        }
+        if (api.paramTypesArg != null && (!lookup.isMethod() || api.paramTypesArg < 0)) {
+            throw new UsageException(where + ": \"paramTypesArg\" needs kind method and an argument index");
+        }
+        return new ReflectionApi(api.owner.replace('.', '/'), api.name, api.desc, lookup,
+                api.classArg == null ? -1 : api.classArg, api.nameArgs,
+                api.paramTypesArg == null ? -1 : api.paramTypesArg, -1, -1);
     }
 
     private static FindingCode code(Path file, String code) {
@@ -110,7 +139,10 @@ public final class ConfigLoader {
         private String owner;
         private String name;
         private String desc;
+        private String kind;
+        private Boolean declared;
         private Integer classArg;
         private List<Integer> nameArgs;
+        private Integer paramTypesArg;
     }
 }

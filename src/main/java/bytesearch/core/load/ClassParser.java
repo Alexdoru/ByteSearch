@@ -14,10 +14,15 @@ import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.MethodNode;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /** Parses class files into {@link ClassInfo}s. */
 public final class ClassParser {
@@ -28,17 +33,60 @@ public final class ClassParser {
     }
 
     /**
-     * @param pool the artifact's string pool, or null to skip method bodies (no references are extracted)
+     * @param pool           the artifact's string pool, or null to skip method bodies (no references are extracted)
+     * @param reflectionApis the APIs whose calls become reflection facts; unused without a pool
      * @throws RuntimeException if ASM can't parse the class
      */
-    public static ClassInfo parse(byte[] bytes, Artifact artifact, StringPool pool) {
+    public static ClassInfo parse(byte[] bytes, Artifact artifact, StringPool pool, ReflectionApis reflectionApis) {
         final ClassReader reader = new ClassReader(bytes);
-        final Collector collector = new Collector(artifact, pool);
+        final Collector collector = new Collector(artifact, pool, reflectionApis);
         final int flags = pool == null
                 ? ClassReader.SKIP_CODE | ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG
                 : ClassReader.SKIP_FRAMES;
         reader.accept(collector, flags);
+        if (!collector.reflective.isEmpty()) {
+            addReflectionFacts(reader, collector, reflectionApis);
+        }
         return collector.build();
+    }
+
+    /**
+     * A second pass over the methods that call a reflection API, which alone get a tree and a data-flow analysis:
+     * appends their reflection facts to their references.
+     */
+    private static void addReflectionFacts(ClassReader reader, Collector collector, ReflectionApis reflectionApis) {
+        final Map<String, MethodNode> nodes = new HashMap<>();
+        reader.accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
+                                             String[] exceptions) {
+                if (!collector.reflective.contains(name + descriptor)) {
+                    return null;
+                }
+                final MethodNode node = new MethodNode(Opcodes.ASM9, access, name, descriptor, signature, exceptions);
+                nodes.put(name + descriptor, node);
+                return node;
+            }
+        }, ClassReader.SKIP_FRAMES);
+        for (int i = 0; i < collector.methods.size(); i++) {
+            final MethodInfo method = collector.methods.get(i);
+            final MethodNode node = nodes.get(method.name() + method.desc());
+            if (node == null) {
+                continue;
+            }
+            final List<ReflectionExtractor.Found> found = ReflectionExtractor.extract(collector.name, node,
+                    reflectionApis);
+            if (found.isEmpty()) {
+                continue;
+            }
+            final RefTable.Builder refs = new RefTable.Builder();
+            refs.addAll(method.refs());
+            for (final ReflectionExtractor.Found fact : found) {
+                fact.fact().addTo(refs, collector.pool, fact.line());
+            }
+            collector.methods.set(i, new MethodInfo(method.owner(), method.name(), method.desc(), method.access(),
+                    method.annotations(), refs.toArray()));
+        }
     }
 
     private static String intern(String value) {
@@ -56,10 +104,13 @@ public final class ClassParser {
 
         private final Artifact artifact;
         private final StringPool pool;
+        private final ReflectionApis reflectionApis;
         private final List<FieldInfo> fields = new ArrayList<>();
         private final List<MethodInfo> methods = new ArrayList<>();
         private final List<AnnotationInfo> annotations = new ArrayList<>();
         private final List<String> nestMembers = new ArrayList<>();
+        /** Name + descriptor of the methods that call a reflection API. */
+        private final Set<String> reflective = new HashSet<>();
         private String name;
         private int access;
         private int majorVersion;
@@ -68,10 +119,11 @@ public final class ClassParser {
         private String sourceFile;
         private String nestHost;
 
-        Collector(Artifact artifact, StringPool pool) {
+        Collector(Artifact artifact, StringPool pool, ReflectionApis reflectionApis) {
             super(Opcodes.ASM9);
             this.artifact = artifact;
             this.pool = pool;
+            this.reflectionApis = reflectionApis;
         }
 
         @Override
@@ -140,7 +192,8 @@ public final class ClassParser {
                             refs == null ? NO_REFS : refs.toArray()));
                 }
             };
-            return refs == null ? collector : new ReferenceExtractor(collector, pool, refs);
+            return refs == null ? collector : new ReferenceExtractor(collector, pool, refs, reflectionApis,
+                    () -> reflective.add(methodName + descriptor));
         }
 
         ClassInfo build() {

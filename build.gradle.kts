@@ -20,6 +20,7 @@ java {
 dependencies {
     implementation(libs.asm)
     implementation(libs.asm.tree)
+    implementation(libs.asm.analysis)
     implementation(libs.picocli)
     implementation(libs.gson)
 

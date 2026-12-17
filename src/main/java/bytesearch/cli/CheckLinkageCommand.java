@@ -97,6 +97,10 @@ final class CheckLinkageCommand implements Callable<Integer> {
     @Option(names = "--mixins", description = "Also run the Mixin checks.")
     private boolean mixins;
 
+    @Option(names = "--reflection",
+            description = "Also check reflective lookups with constant arguments.")
+    private boolean reflection;
+
     @Option(names = "--markdown-limit", paramLabel = "<chars>", defaultValue = "60000",
             description = "Maximum size of markdown reports. Default: ${DEFAULT-VALUE}.")
     private int markdownLimit;
@@ -124,6 +128,7 @@ final class CheckLinkageCommand implements Callable<Integer> {
                 .showUnknown(showUnknown)
                 .outgoing(!noOutgoing)
                 .mixins(mixins)
+                .reflection(reflection)
                 .showDuplicates(showDuplicates)
                 .build();
         final Report report = new CheckLinkage(log).run(options);

@@ -20,7 +20,8 @@ public record AnalysisContext(boolean wholeClasspath, World oldWorld, World newW
                               ReferenceEvaluator oldEvaluator, ReferenceEvaluator newEvaluator,
                               List<Artifact> consumers, List<Artifact> oldTarget, List<Artifact> newTarget,
                               List<String> ignoredPackages, String targetName, boolean showPreexisting,
-                              boolean showUnknown, boolean skipUntouched, boolean outgoing, boolean mixins) {
+                              boolean showUnknown, boolean skipUntouched, boolean outgoing, boolean mixins,
+                              boolean reflection) {
 
     public boolean isIgnored(String className) {
         for (final String prefix : ignoredPackages) {

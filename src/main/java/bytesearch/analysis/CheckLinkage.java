@@ -8,6 +8,7 @@ import bytesearch.core.load.ArtifactLoader;
 import bytesearch.core.load.Diagnostics;
 import bytesearch.core.load.JarInputs;
 import bytesearch.core.load.JdkClassSource;
+import bytesearch.core.load.ReflectionApis;
 import bytesearch.core.load.UsageException;
 import bytesearch.core.model.Artifact;
 import bytesearch.core.model.ClassInfo;
@@ -55,15 +56,17 @@ public final class CheckLinkage {
         final Map<String, Long> timings = new LinkedHashMap<>();
         validate(options);
         final Diagnostics diagnostics = new Diagnostics();
-        final ArtifactLoader loader = new ArtifactLoader(diagnostics);
         final MetadataFile metadata = options.metadata() == null
                 ? MetadataFile.EMPTY
                 : MetadataLoader.read(options.metadata());
         final Config config = ConfigLoader.load(options.configs());
+        final ArtifactLoader loader = new ArtifactLoader(diagnostics,
+                ReflectionApis.withCustom(config.reflectionApis()));
 
         long phase = System.nanoTime();
         final ClasspathSources.Loaded sources = ClasspathSources.load(options.classpath(), options.platform(),
-                options.index(), metadata, loader, diagnostics);
+                options.index(), metadata, options.reflection() ? config.reflectionApis() : List.of(), loader,
+                diagnostics);
         final List<Artifact> classpathTops = sources.classpath();
         final List<Artifact> newTops = loader.loadAll(JarInputs.expand(options.newJars()));
         final List<Artifact> oldTops = loader.loadAll(JarInputs.expand(options.oldJars()));
@@ -107,11 +110,13 @@ public final class CheckLinkage {
         final AnalysisContext context = new AnalysisContext(options.all(), oldWorld, newWorld,
                 oldWorld == null ? null : new ReferenceEvaluator(oldWorld), new ReferenceEvaluator(newWorld),
                 consumers, oldAll, newAll, ignorePackages, targetName, options.showPreexisting(),
-                options.showUnknown(), options.skipUntouched(), options.outgoing(), options.mixins());
+                options.showUnknown(), options.skipUntouched(), options.outgoing(), options.mixins(),
+                options.reflection());
         final List<Analysis> analyses = options.all()
-                ? List.of(new WholeClasspathReferenceAnalysis(), new HierarchyAnalysis(), new MixinAnalysis())
+                ? List.of(new WholeClasspathReferenceAnalysis(), new HierarchyAnalysis(), new MixinAnalysis(),
+                new ReflectionAnalysis())
                 : List.of(new ReferenceDiffAnalysis(), new HierarchyAnalysis(), new OutgoingAnalysis(),
-                new MixinAnalysis());
+                new MixinAnalysis(), new ReflectionAnalysis());
         final List<Finding> rawFindings = new ArrayList<>();
         int preexisting = 0;
         int unknown = 0;

@@ -33,7 +33,7 @@ This document has two parts:
 ### Non-goals (for now)
 - Detecting behavioral/semantic changes (same signature, different behavior).
 - Resources and data files (configs, assets, serialized data formats).
-- Fully analysing bytecode transformers / agents (only string heuristics, §A4.6).
+- Fully analysing bytecode transformers / agents (only the reflection checks of §A4.6).
 - A Gradle plugin (possible later; the CLI must be usable from one).
 - Proving reachability. A broken reference in code that never runs is still reported. That's intentional: when many artifacts integrate with each other, "never runs" is rarely provable.
 
@@ -130,7 +130,9 @@ Reference   kind, owner, name, desc, opcode, fromClass, fromMethod (name+desc), 
                          catch type, superclass, interface),
                    METHOD_HANDLE (method handles: from invokedynamic / ConstantDynamic, and
                                   ldc Handle; see §A3.3.1),
-                   STRING_CONSTANT (ldc String; for heuristics and search)
+                   STRING_CONSTANT (ldc String; for search),
+                   REFLECTION (a reflective lookup with constant arguments, §A4.6: lookup kind,
+                               class, member names, API and member descriptor)
             every reference also records `via`: DIRECT | INVOKEDYNAMIC | CONSTANT_DYNAMIC | LDC,
             and for handles the handle tag (H_INVOKEVIRTUAL, H_GETFIELD, …)
 ```
@@ -215,7 +217,7 @@ bytesearch check-linkage
   --markdown-limit <chars>      size cap of markdown reports, default 60000 (§A4.9)
   --no-outgoing                 skip the outgoing check (§A4.4)
   --mixins                      also run the Mixin checks (§A4.5); off by default
-  --reflection                  also run the reflection/string heuristics (§A4.6); off by default
+  --reflection                  also run the reflection checks (§A4.6); off by default
   --annotations                 also run the annotation checks (§A4.11); off by default
   --fail-on error|warning|never  default error
 ```
@@ -281,13 +283,39 @@ See §A5 for extraction. Annotation strings are checked after refmap remapping (
 
 With `--mixins`, mixins that the **target artifact itself** contains, applying to other artifacts, are also checked as part of the outgoing check (§A4.4): their target classes and members must exist on the classpath (`@At` targets excepted, as above).
 
-### A4.6 Reflection and string heuristics (opt-in: `--reflection`, WARNING only)
-These heuristics run **only when `--reflection` is given**. Without it, no `REFLECTION_*` or `STRING_CLASS_MISSING` findings are produced.
+### A4.6 Reflection checks (opt-in: `--reflection`)
+These checks run **only when `--reflection` is given**. Without it, no `REFLECTION_*` findings are produced.
 
-Code that couples to other artifacts through reflection or class-name strings breaks just as hard, only later.
-- **String class names:** a string constant in a consumer that, as internal or dotted name, matches a class defined in OLD target but absent from NEW → **WARNING**.
-- **Reflective member lookups:** within a single method, find calls to a list of **reflection APIs** where the class argument is a simple constant (`ldc Type`, or `Class.forName` with a constant string) and the name arguments are constant strings. If that member existed in the OLD target class and is gone in NEW → **WARNING**. Simple, local stack tracking is enough; no interprocedural analysis.
-- The **built-in list contains only JDK APIs**: `Class.forName`, `Class.getField/getDeclaredField/getMethod/getDeclaredMethod/getConstructor/getDeclaredConstructor`, and `MethodHandles.Lookup.findVirtual/findStatic/findSpecial/findGetter/findSetter/findStaticGetter/findStaticSetter/findConstructor`. Ecosystems add their own helper APIs in the config file (`reflectionApis`, §A4.10), e.g. Part B adds the Forge reflection helpers.
+Code that couples to other artifacts through reflection breaks just as hard, only later. Its findings are **ERRORs**. Only strings that a reflection API call consumes (as a class or member name) are checked; other string constants are not, even if they look like class names.
+
+**Reflection facts.** Within a single method, find the calls to a list of **reflection APIs** whose arguments are constants, using a data-flow analysis of the method body (no interprocedural analysis). Each such call is a **reflection fact**, stored as a REFLECTION reference (§A3.3) with its line:
+- the class: `ldc Type`, `Class.forName` of a constant string, or a primitive's `X.TYPE`;
+- the member names: a constant `String`, or a constant `String[]` meaning "any of these names";
+- when the API takes them and they're constant, the member's types: a `Class[]` of parameter types (`null` counts as none), a `MethodType.methodType(...)` of constants, or a field type `Class`.
+
+A call whose class or names aren't constant gives no fact; non-constant types only leave the descriptor out. Only methods that call a reflection API are analysed, so this costs little. Facts are extracted when jars are read: for an index file, by the `index` command (§A6.2).
+
+The **built-in list contains only JDK APIs**: `Class.forName`, `Class.getField/getDeclaredField/getMethod/getDeclaredMethod/getConstructor/getDeclaredConstructor`, and `MethodHandles.Lookup.findVirtual/findStatic/findSpecial/findGetter/findSetter/findStaticGetter/findStaticSetter/findConstructor`. Ecosystems add their own helper APIs in the config file (`reflectionApis`, §A4.10), e.g. Part B adds the Forge reflection helpers.
+
+**Matching.** A lookup finds:
+
+| Lookup | APIs | Where it looks |
+|---|---|---|
+| class | `Class.forName`, `kind: class` | the named class; with several names, any of them |
+| field | `getField`, `Lookup.findGetter/findSetter/findStaticGetter/findStaticSetter`, `kind: field` | the class and its supertypes: a field with one of the names, and the field type when known |
+| declared field | `getDeclaredField`, `kind: field` + `declared: true` | the class only |
+| method | `getMethod`, `Lookup.findVirtual/findStatic/findSpecial`, `kind: method` | the class and its supertypes: a method with one of the names, and the parameter types (and return type, from a `MethodType`) when known |
+| declared method | `getDeclaredMethod`, `kind: method` + `declared: true` | the class only |
+| constructor | `getConstructor`, `getDeclaredConstructor`, `Lookup.findConstructor` | `<init>` with the parameter types; skipped when they aren't known |
+
+Not checked (v1): access (`getField` only finds public fields) and static vs instance for `Lookup.find*`.
+
+**Findings** (diff mode):
+- **REFLECTION_CLASS_MISSING:** a class lookup none of whose names exists in NEW while one of them was an OLD target class.
+- **REFLECTION_FIELD_MISSING** (field lookups) and **REFLECTION_METHOD_MISSING** (method and constructor lookups): the lookup's class is a target class that exists in both worlds, and the member is found in OLD but not in NEW. A removed class is reported as MISSING_CLASS or REFLECTION_CLASS_MISSING instead. A member already missing in OLD is pre-existing.
+- `expectedRuntimeError` is `java.lang.ClassNotFoundException`, `java.lang.NoSuchFieldException` or `java.lang.NoSuchMethodException` for the built-in APIs, and empty for `reflectionApis` helpers, which usually wrap or swallow the exception.
+
+**Limitations (v1):** helpers that rewrite names before looking them up (e.g. Forge's `ObfuscationReflectionHelper`, which maps obfuscated vanilla names to SRG names) are checked with the names as written; lookups whose class comes from `getClass()`, a field or a parameter aren't checked.
 
 ### A4.7 Running without platform classes
 Without `--platform`, lookups that reach platform classes are `UNKNOWN`. Because of the old/new diffing, that's only noisy in one case: a member removed from a target class that extends a platform class (NEW lookup falls through to the missing platform class → `RESOLVED → UNKNOWN`, reported as WARNING). With platform jars, this becomes a definite answer.
@@ -299,6 +327,11 @@ Reports print a one-line notice when no platform classes were provided.
 ### A4.8 Whole-classpath mode (`--all`)
 `check-linkage --all` resolves every reference in the classpath against the classpath itself (no old/new diff) and reports every `FAILED` reference and failing link check as an ERROR. `UNKNOWN` results are counted, and listed as INFO findings with `--show-unknown`. Hierarchy, outgoing and Mixin checks apply in their non-diff form (e.g. a mixin selector that matches nothing).
 In this mode, the outgoing check is part of the reference check (every reference is checked anyway), OVERRIDE_LOST has no non-diff form, and a mixin whose target class can't be decided counts as unknown.
+
+The reflection checks (§A4.6) report, as ERRORs:
+- REFLECTION_CLASS_MISSING for a class lookup none of whose classes exists, where each is **definitely missing**: in a package the classpath owns (§A3.5).
+- REFLECTION_FIELD_MISSING / REFLECTION_METHOD_MISSING for a member lookup whose class exists but whose member doesn't.
+- A lookup whose class, or a supertype it searches, isn't on the classpath or platform counts as unknown.
 
 It lists everything that's *already* broken in a classpath. That's useful on its own (a "health report" for a set of artifacts), and it explains "pre-existing" counts in PR reports.
 
@@ -314,7 +347,8 @@ code          e.g. MISSING_CLASS, MISSING_METHOD, MISSING_FIELD, STATIC_MISMATCH
               FINAL_METHOD_OVERRIDDEN, ABSTRACT_NOT_IMPLEMENTED, OVERRIDE_LOST,
               MIXIN_TARGET_CLASS_NOT_FOUND, MIXIN_SHADOW_TARGET_NOT_FOUND, MIXIN_TARGET_METHOD_NOT_FOUND,
               MIXIN_AT_TARGET_NOT_FOUND, MIXIN_ACCESSOR_TARGET_NOT_FOUND, OUTGOING_UNRESOLVED,
-              LAMBDA_INTERFACE_MISMATCH, REFLECTION_MEMBER_MISSING, STRING_CLASS_MISSING,
+              LAMBDA_INTERFACE_MISMATCH, REFLECTION_CLASS_MISSING, REFLECTION_FIELD_MISSING,
+              REFLECTION_METHOD_MISSING (§A4.6),
               PLATFORM_UNKNOWN, ANNOTATION_TYPE_MISSING, ANNOTATION_TYPE_CHANGED,
               ANNOTATION_RETENTION_CHANGED, ANNOTATION_ELEMENT_MISSING, ANNOTATION_ELEMENT_TYPE_MISMATCH,
               ANNOTATION_ELEMENT_REQUIRED, ANNOTATION_ENUM_CONSTANT_MISSING,
@@ -348,7 +382,8 @@ Optional, passed with `--config` (CI integrations decide where it lives, e.g. th
   "severity": { "OVERRIDE_LOST": "INFO" },
   "ignorePackages": ["shadow/", "com/google/"],
   "reflectionApis": [
-    { "owner": "com/example/ReflectUtil", "name": "findField", "classArg": 0, "nameArgs": [1] }
+    { "owner": "com/example/ReflectUtil", "name": "findField", "kind": "field", "declared": true,
+      "classArg": 0, "nameArgs": [1] }
   ]
 }
 ```
@@ -356,8 +391,13 @@ Optional, passed with `--config` (CI integrations decide where it lives, e.g. th
 - In an `ignore` entry, `code`, `consumerArtifact` and `target` are optional (absent = any). `target` uses the pattern syntax of §A7; a pattern without `#member` matches the class and all its members.
 - `severity` overrides apply to every finding with that code, except pre-existing ones.
 - `ignorePackages` adds to `--ignore-package`.
-- `reflectionApis` is read and validated now; it's used from M4 on.
-- `reflectionApis` adds to the built-in JDK list (§A4.6). `classArg` is the index of the `Class` argument; `nameArgs` lists the indexes of member-name arguments, where a `String[]` argument means "any of these names". `desc` may be added to pick one overload.
+- `reflectionApis` adds to the built-in JDK list (§A4.6). Each entry describes one static or instance method by `owner` (dotted or internal name) and `name`; `desc` may be added to pick one overload. Argument indexes don't count the receiver.
+  - `kind` (required): `class`, `field` or `method`, what the helper looks up.
+  - `classArg`: the index of the `Class` argument; required for `field` and `method`, not allowed for `class`.
+  - `nameArgs` (required): the indexes of the name arguments (member names, or class names for `class`), where a `String[]` argument means "any of these names".
+  - `declared` (optional, `field` and `method` only): `true` if the helper only finds members the class declares itself, like `getDeclaredField`; by default supertypes are searched too.
+  - `paramTypesArg` (optional, `method` only): the index of a `Class[]` argument holding the parameter types.
+  - An invalid entry is a usage error (exit code 2).
 - Several `--config` files may be given and are merged in order (an ecosystem-wide config, then a repository's own).
 
 ### A4.11 Annotation checks (opt-in: `--annotations`)
@@ -440,7 +480,7 @@ The index file is the serialized index of a World (§A3.4): every classpath arti
 - **References** per method: kind, owner, name, desc, opcode, `itf` flag, line numbers. That's also enough to evaluate `@At(INVOKE/FIELD/NEW)` against classpath method bodies for the outgoing mixin check, since `@At` matching only needs those instructions. Method bodies themselves aren't stored.
 - **Annotation data, Mixin data and reflection facts are always stored**, even though their checks are opt-in, so `--annotations`/`--mixins`/`--reflection` work against any index file.
 - **Mixin refmap mappings** per artifact (§A5): mixin class → annotation string → remapped string.
-- **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. (Configs given later to `check-linkage` can only use facts the index has; document this.) Until M4 implements the heuristics, no facts are extracted; the header already records the `reflectionApis` the index was built with, and M4 bumps `formatVersion`.
+- **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. They're stored as REFLECTION references of their methods (§A3.3). The header records the `reflectionApis` the index was built with: `check-linkage --reflection --index` with a config whose `reflectionApis` the index doesn't have fails with exit code 2 and says to rebuild the index with that config, since the facts for those APIs aren't in it.
 - **String constants** per artifact, deduplicated, with locations (for `search --strings` and §A4.6). They're stored as the STRING_CONSTANT references of each method (so with class, method and line), and each string is stored once per artifact in its string pool.
 
 ### A6.3 Format
@@ -536,8 +576,8 @@ This lists every member of the target artifact used by other artifacts (with cou
    - each Mixin case in §A4.5, including `@Pseudo`, `require = 0`, `@At(INVOKE)` target removed from method body, accessor name derivation
    - each `ANNOTATION_*` code (§A4.11), with RUNTIME and CLASS retention: a removed element still set by a consumer, an element that loses its default, an enum constant removed while a consumer uses it; `--all` doesn't report a missing compile-only annotation type
    - outgoing reference to a missing member of a classpath artifact
-   - reflection heuristics, with the built-in JDK APIs and with a `reflectionApis` entry from a config file
-   - the same broken mixin, reflection and annotation fixtures produce **no** `MIXIN_*` / `REFLECTION_*` / `STRING_CLASS_MISSING` / `ANNOTATION_*` findings without `--mixins` / `--reflection` / `--annotations`, and do with them
+   - reflection checks, with the built-in JDK APIs and with `reflectionApis` entries of each kind from a config file, in diff and `--all` mode; an index file built without a config's `reflectionApis` (exit code 2)
+   - the same broken mixin, reflection and annotation fixtures produce **no** `MIXIN_*` / `REFLECTION_*` / `ANNOTATION_*` findings without `--mixins` / `--reflection` / `--annotations`, and do with them
    - metadata file: names/versions/attributes/source links in reports, unmatched entries, `missing` list
    - nested jars, duplicate classes, unparseable class file
 2. **Self-consistency test:** `check-linkage` with `--old` == `--new` over a real classpath must yield zero ERRORs (document how to run it; not part of unit tests because it needs a real classpath).
@@ -675,7 +715,7 @@ java -jar bytesearch.jar search --classpath "<instance>/.minecraft/mods/**" --re
 1. **M1:** Index + resolution engine + `check-linkage` for references (§A4.2), metadata file, text/json output, fixture tests.
 2. **M2:** hierarchy checks, outgoing check, `--all` mode, Mixin extraction + Mixin checks, markdown report, config file.
 3. **M3:** index file (`index`, reader, `index-info`, info JSON), generic example workflow, README.
-4. **M4:** reflection/string heuristics.
+4. **M4:** reflection checks (`--reflection`, §A4.6).
 5. **M5:** annotation checks (`--annotations`, §A4.11): parameter annotations and annotation defaults in the model and the index file (`formatVersion` bump), fixture tests.
 6. **M6:** performance pass.
 7. **M7:** GTNH integration: platform-classes investigation, `make-metadata.py`, `bytesearch-gtnh.json`, daily build steps, PR workflows (incl. baseline caching and PR comment), GTNH README.

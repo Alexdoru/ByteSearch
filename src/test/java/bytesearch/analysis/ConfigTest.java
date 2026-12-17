@@ -1,6 +1,9 @@
 package bytesearch.analysis;
 
+import bytesearch.config.ConfigLoader;
+import bytesearch.core.load.ReflectionApi;
 import bytesearch.core.load.UsageException;
+import bytesearch.core.model.ReflectionLookup;
 import bytesearch.report.Finding;
 import bytesearch.report.FindingCode;
 import bytesearch.report.Report;
@@ -87,5 +90,34 @@ class ConfigTest {
             assertThrows(UsageException.class, () -> scenario().options(b -> b.configs(List.of(file))).run(),
                     file.toString());
         }
+    }
+
+    @Test
+    void invalidReflectionApisAreUsageErrors() throws Exception {
+        final List<String> entries = List.of(
+                "{ \"owner\": \"a/B\", \"name\": \"find\", \"classArg\": 0, \"nameArgs\": [1] }",
+                "{ \"owner\": \"a/B\", \"name\": \"find\", \"kind\": \"member\", \"classArg\": 0, \"nameArgs\": [1] }",
+                "{ \"owner\": \"a/B\", \"name\": \"find\", \"kind\": \"field\", \"nameArgs\": [1] }",
+                "{ \"owner\": \"a/B\", \"name\": \"find\", \"kind\": \"field\", \"classArg\": 0 }",
+                "{ \"owner\": \"a/B\", \"name\": \"find\", \"kind\": \"class\", \"classArg\": 0, \"nameArgs\": [1] }",
+                "{ \"owner\": \"a/B\", \"name\": \"find\", \"kind\": \"class\", \"declared\": true,"
+                        + " \"nameArgs\": [1] }",
+                "{ \"owner\": \"a/B\", \"name\": \"find\", \"kind\": \"field\", \"classArg\": 0, \"nameArgs\": [1],"
+                        + " \"paramTypesArg\": 2 }");
+        for (int i = 0; i < entries.size(); i++) {
+            final Path file = config("api" + i + ".json", "{ \"reflectionApis\": [ " + entries.get(i) + " ] }");
+            assertThrows(UsageException.class, () -> ConfigLoader.load(List.of(file)), entries.get(i));
+        }
+        final Path valid = config("valid.json", """
+                { "reflectionApis": [
+                  { "owner": "a.B", "name": "find", "kind": "method", "declared": true, "classArg": 0,
+                    "nameArgs": [1], "paramTypesArg": 2 },
+                  { "owner": "a/B", "name": "load", "kind": "class", "nameArgs": [0, 1] } ] }
+                """);
+        final List<ReflectionApi> apis = ConfigLoader.load(List.of(valid)).reflectionApis();
+        assertEquals(new ReflectionApi("a/B", "find", null, ReflectionLookup.DECLARED_METHOD, 0, List.of(1), 2, -1,
+                -1), apis.get(0));
+        assertEquals(new ReflectionApi("a/B", "load", null, ReflectionLookup.CLASS, -1, List.of(0, 1), -1, -1, -1),
+                apis.get(1));
     }
 }

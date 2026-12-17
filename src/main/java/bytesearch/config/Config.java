@@ -1,5 +1,6 @@
 package bytesearch.config;
 
+import bytesearch.core.load.ReflectionApi;
 import bytesearch.core.pattern.MemberPattern;
 import bytesearch.report.FindingCode;
 import bytesearch.report.Severity;
@@ -26,9 +27,5 @@ public record Config(List<IgnoreRule> ignore, Map<FindingCode, Severity> severit
      * @param target           null matches any target
      */
     public record IgnoreRule(FindingCode code, String consumerArtifact, MemberPattern target, String reason) {
-    }
-
-    /** A reflection helper API for the reflection heuristics (used from M4 on). */
-    public record ReflectionApi(String owner, String name, String desc, int classArg, List<Integer> nameArgs) {
     }
 }

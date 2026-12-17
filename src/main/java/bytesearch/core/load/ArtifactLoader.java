@@ -20,9 +20,16 @@ import java.util.zip.ZipInputStream;
 public final class ArtifactLoader {
 
     private final Diagnostics diagnostics;
+    private final ReflectionApis reflectionApis;
 
     public ArtifactLoader(Diagnostics diagnostics) {
+        this(diagnostics, ReflectionApis.BUILT_IN);
+    }
+
+    /** @param reflectionApis the APIs whose calls become reflection facts */
+    public ArtifactLoader(Diagnostics diagnostics, ReflectionApis reflectionApis) {
         this.diagnostics = diagnostics;
+        this.reflectionApis = reflectionApis;
     }
 
     /** Loads the given jars in parallel. Returns top-level artifacts in input order; nested ones are their children. */
@@ -81,7 +88,7 @@ public final class ArtifactLoader {
     private void parseClass(byte[] bytes, Artifact artifact, StringPool pool, String location) {
         final ClassInfo info;
         try {
-            info = ClassParser.parse(bytes, artifact, pool);
+            info = ClassParser.parse(bytes, artifact, pool, reflectionApis);
         } catch (RuntimeException e) {
             diagnostics.warn("Skipping unparseable class " + location + ": " + e);
             return;

@@ -74,7 +74,7 @@ public final class JdkClassSource {
             final Path path = jrt.getPath("/modules", module, name + ".class");
             if (Files.isRegularFile(path)) {
                 try {
-                    return ClassParser.parse(Files.readAllBytes(path), artifact, null);
+                    return ClassParser.parse(Files.readAllBytes(path), artifact, null, ReflectionApis.BUILT_IN);
                 } catch (IOException e) {
                     throw new UncheckedIOException("Cannot read JDK class " + name, e);
                 }

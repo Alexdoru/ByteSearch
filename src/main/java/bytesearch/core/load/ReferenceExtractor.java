@@ -25,12 +25,18 @@ class ReferenceExtractor extends MethodVisitor {
 
     private final StringPool pool;
     private final RefTable.Builder refs;
+    private final ReflectionApis reflectionApis;
+    private final Runnable onReflectionCall;
     private int line;
 
-    ReferenceExtractor(MethodVisitor delegate, StringPool pool, RefTable.Builder refs) {
+    /** @param onReflectionCall run for each call to one of the reflection APIs */
+    ReferenceExtractor(MethodVisitor delegate, StringPool pool, RefTable.Builder refs, ReflectionApis reflectionApis,
+                       Runnable onReflectionCall) {
         super(Opcodes.ASM9, delegate);
         this.pool = pool;
         this.refs = refs;
+        this.reflectionApis = reflectionApis;
+        this.onReflectionCall = onReflectionCall;
     }
 
     @Override
@@ -68,6 +74,9 @@ class ReferenceExtractor extends MethodVisitor {
     @Override
     public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
         add(ReferenceKind.METHOD_CALL, Via.DIRECT, opcode, isInterface, RefRole.NONE, false, owner, name, descriptor);
+        if (!reflectionApis.find(owner, name, descriptor).isEmpty()) {
+            onReflectionCall.run();
+        }
         super.visitMethodInsn(opcode, owner, name, descriptor, isInterface);
     }
 

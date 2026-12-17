@@ -11,8 +11,8 @@ import java.util.List;
 import java.util.function.BiConsumer;
 
 /**
- * Walks the references of a class that are evaluated: string constants are skipped, and a lambda's marker and
- * bridge references are passed along with its LAMBDA_SAM reference instead of on their own.
+ * Walks the references of a class that are evaluated: string constants and reflection facts are skipped, and a
+ * lambda's marker and bridge references are passed along with its LAMBDA_SAM reference instead of on their own.
  */
 final class ReferenceUnits {
 
@@ -23,7 +23,7 @@ final class ReferenceUnits {
         final List<Reference> refs = info.references();
         for (int i = 0; i < refs.size(); i++) {
             final Reference ref = refs.get(i);
-            if (ref.kind() == ReferenceKind.STRING_CONSTANT
+            if (ref.kind() == ReferenceKind.STRING_CONSTANT || ref.kind() == ReferenceKind.REFLECTION
                     || ref.role() == RefRole.LAMBDA_BRIDGE || ref.role() == RefRole.LAMBDA_MARKER) {
                 continue;
             }

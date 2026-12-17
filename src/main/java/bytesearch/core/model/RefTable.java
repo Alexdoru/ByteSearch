@@ -76,6 +76,13 @@ public final class RefTable {
             data[size++] = line;
         }
 
+        /** Appends packed references as produced by {@link #toArray()}. */
+        public void addAll(int[] packedRefs) {
+            for (int i = 0; i < packedRefs.length; i += INTS_PER_REF) {
+                add(packedRefs[i], packedRefs[i + 1], packedRefs[i + 2], packedRefs[i + 3], packedRefs[i + 4]);
+            }
+        }
+
         public int[] toArray() {
             return Arrays.copyOf(data, size);
         }
