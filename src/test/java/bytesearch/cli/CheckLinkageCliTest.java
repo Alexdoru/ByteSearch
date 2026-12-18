@@ -128,7 +128,7 @@ class CheckLinkageCliTest {
         final Result result = cli(baseArgs(scenario, "--format", "text", "--output", text.toString(),
                 "--format", "json", "--output", json.toString()).toArray(String[]::new));
         assertEquals(1, result.exitCode(), result.err());
-        assertEquals("", result.out());
+        assertTrue(result.out().contains("Parsed jars:") && !result.out().contains("MISSING_METHOD"), result.out());
         assertTrue(Files.readString(text).contains("MISSING_METHOD"));
         final JsonObject report = JsonParser.parseString(Files.readString(json)).getAsJsonObject();
         assertEquals(2, report.getAsJsonObject("counts").get("errors").getAsInt());

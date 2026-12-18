@@ -6,10 +6,9 @@ import bytesearch.index.IndexBuilder;
 import bytesearch.report.Finding;
 import bytesearch.report.Report;
 
-import java.io.ByteArrayOutputStream;
-import java.io.OutputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -223,10 +222,10 @@ public final class Scenario {
      * read from an index file built from them, which must give the same report (SPEC §A9 index round-trip).
      */
     public Report run(LinkageOptions linkageOptions) {
-        final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        final Report report = new CheckLinkage(new PrintStream(buffer, true, StandardCharsets.UTF_8))
-                .run(linkageOptions);
-        log = buffer.toString(StandardCharsets.UTF_8);
+        final StringWriter buffer = new StringWriter();
+        final PrintWriter writer = new PrintWriter(buffer, true);
+        final Report report = new CheckLinkage(writer, writer).run(linkageOptions);
+        log = buffer.toString();
         if (linkageOptions.index() == null) {
             assertSameViaIndex(linkageOptions, report);
         }
@@ -234,11 +233,11 @@ public final class Scenario {
     }
 
     private void assertSameViaIndex(LinkageOptions linkageOptions, Report expected) {
-        final PrintStream quiet = new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8);
+        final PrintWriter quiet = new PrintWriter(Writer.nullWriter());
         final Path indexFile = dir.resolve("index/run" + ++indexRuns + ".bsindex");
-        new IndexBuilder(quiet).run(new IndexBuilder.Options(linkageOptions.classpath(), linkageOptions.platform(),
-                linkageOptions.metadata(), linkageOptions.configs(), indexFile, null));
-        final Report actual = new CheckLinkage(quiet).run(linkageOptions.toBuilder()
+        new IndexBuilder(quiet, quiet).run(new IndexBuilder.Options(linkageOptions.classpath(),
+                linkageOptions.platform(), linkageOptions.metadata(), linkageOptions.configs(), indexFile, null));
+        final Report actual = new CheckLinkage(quiet, quiet).run(linkageOptions.toBuilder()
                 .classpath(List.of()).platform(List.of()).metadata(null).index(indexFile).build());
         assertEquals(expected.findings(), actual.findings(), "findings via the index file");
         assertEquals(expected.counts(), actual.counts(), "counts via the index file");

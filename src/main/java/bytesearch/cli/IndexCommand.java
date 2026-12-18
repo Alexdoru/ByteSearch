@@ -1,5 +1,6 @@
 package bytesearch.cli;
 
+import bytesearch.index.ByteSizes;
 import bytesearch.index.IndexBuilder;
 import bytesearch.index.IndexEntry;
 import picocli.CommandLine.Command;
@@ -7,9 +8,8 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 import picocli.CommandLine.Model.CommandSpec;
 
-import java.io.PrintStream;
 import java.io.PrintWriter;
-import java.nio.charset.StandardCharsets;
+import java.io.Writer;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,17 +44,20 @@ final class IndexCommand implements Callable<Integer> {
     @Option(names = "--info-out", paramLabel = "<file>", description = "Also write the index file's info JSON.")
     private Path infoOut;
 
+    @Option(names = "--no-log", description = "Don't print the progress (timings, index file summary).")
+    private boolean noLog;
+
     @Override
     public Integer call() {
-        final PrintStream log = new PrintStream(System.err, true, StandardCharsets.UTF_8);
-        final IndexBuilder.Result result = new IndexBuilder(log).run(
-                new IndexBuilder.Options(classpath, platform, metadata, configs, out, infoOut));
         final PrintWriter stdout = spec.commandLine().getOut();
+        final PrintWriter progress = noLog ? new PrintWriter(Writer.nullWriter()) : stdout;
+        final PrintWriter log = noLog ? spec.commandLine().getErr() : stdout;
+        final IndexBuilder.Result result = new IndexBuilder(progress, log).run(
+                new IndexBuilder.Options(classpath, platform, metadata, configs, out, infoOut));
         final int classes = result.summary().entries().stream().mapToInt(IndexEntry::classCount).sum();
         stdout.printf(Locale.ROOT, "Indexed %d artifacts (%d classes) into %s: %s, %.1f s%n",
                 result.summary().entries().size(), classes, out, ByteSizes.format(result.summary().fileSize()),
                 result.timingsMs().get("total") / 1000.0);
-        result.timingsMs().forEach((name, ms) -> stdout.println("[timing] " + name + ": " + ms + " ms"));
         stdout.flush();
         return Main.EXIT_OK;
     }

@@ -220,6 +220,7 @@ bytesearch check-linkage
   --reflection                  also run the reflection checks (§A4.6); off by default
   --annotations                 also run the annotation checks (§A4.11); off by default
   --fail-on error|warning|never  default error
+  --no-log                      don't print the progress (§A8)
 ```
 - `--new` is required unless `--all` is given.
 - If `--old` is omitted, use the target artifact from `--classpath`/`--index` (an index stores every artifact's indexed version, so no extra input is needed).
@@ -506,6 +507,7 @@ bytesearch index
   --config <file>...            optional, for extra reflectionApis to extract
   --out <file>                  e.g. my-classpath.bsindex
   --info-out <file>             optional: writes the info JSON below
+  --no-log                      don't print the progress (§A8)
 
 bytesearch index-info <index file>   print header, artifacts, versions, sizes
   --json                        print the info JSON below instead
@@ -553,7 +555,7 @@ This lists every member of the target artifact used by other artifacts (with cou
 ## A8. Performance
 - Parse jars in parallel. Keep the reference storage compact (e.g. intern strings, store references per method in arrays). A classpath of ~250 jars must fit in a 4 GB heap.
 - The index file (§A6) is the cache: CI runs using `--index` never parse classpath jars. Measure and report index file size and load time.
-- Always print timings per phase.
+- Always print timings per phase. `index` and `check-linkage` print their progress to standard output, so it shows in CI logs: the index file's `index-info` text (the one read, or for `index` the one written), the artifacts parsed from jars (`check-linkage`), the timings and the warnings. When `check-linkage` writes a report to standard output (a `--format` with no `--output`), its progress goes to standard error instead, so the report stays clean. `--no-log` turns the progress off; warnings then go to standard error.
 
 ---
 

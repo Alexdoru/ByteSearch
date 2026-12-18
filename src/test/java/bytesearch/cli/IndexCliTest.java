@@ -107,6 +107,54 @@ class IndexCliTest {
     }
 
     @Test
+    void progressGoesToStandardOutputWhenReportsGoToFiles() {
+        final Scenario scenario = brokenScenario();
+        final Path index = dir.resolve("deps.bsindex");
+        final Result indexed = cli("index", "--classpath", scenario.classpathDir().toString(),
+                "--out", index.toString());
+        assertEquals(0, indexed.exitCode(), indexed.err());
+        assertTrue(indexed.out().contains("[timing] load: "), indexed.out());
+        assertTrue(indexed.out().contains("[timing] write: "), indexed.out());
+        assertTrue(indexed.out().contains("deps.bsindex: index format version 1"), indexed.out());
+        assertTrue(indexed.out().contains("[consumer.jar]"), indexed.out());
+
+        final Path report = dir.resolve("report.json");
+        final Result checked = cli("check-linkage", "--index", index.toString(), "--new",
+                scenario.newJar().toString(), "--format", "json", "--output", report.toString());
+        assertEquals(1, checked.exitCode(), checked.err());
+        assertTrue(checked.out().contains("deps.bsindex: index format version 1"), checked.out());
+        assertTrue(checked.out().contains("[timing] index: "), checked.out());
+        assertTrue(checked.out().contains("Parsed jars:"), checked.out());
+        assertTrue(checked.out().contains("target-new"), checked.out());
+        assertTrue(checked.out().contains("[timing] analysis: "), checked.out());
+        assertTrue(checked.out().contains("[timing] total: "), checked.out());
+        assertTrue(Files.exists(report));
+
+        final Result onStdout = cli("check-linkage", "--index", index.toString(), "--new",
+                scenario.newJar().toString());
+        assertTrue(onStdout.out().startsWith("ByteSearch check-linkage:"), onStdout.out());
+        assertTrue(onStdout.err().contains("[timing] total: "), onStdout.err());
+    }
+
+    @Test
+    void noLogSilencesTheProgress() {
+        final Scenario scenario = brokenScenario();
+        final Path index = dir.resolve("deps.bsindex");
+        final Result indexed = cli("index", "--classpath", scenario.classpathDir().toString(),
+                "--out", index.toString(), "--no-log");
+        assertEquals(0, indexed.exitCode(), indexed.err());
+        assertTrue(indexed.out().startsWith("Indexed 2 artifacts"), indexed.out());
+        assertTrue(!indexed.out().contains("[timing]") && indexed.err().isEmpty(), indexed.out() + indexed.err());
+
+        final Result checked = cli("check-linkage", "--index", index.toString(), "--new",
+                scenario.newJar().toString(), "--format", "json", "--output", dir.resolve("r.json").toString(),
+                "--no-log");
+        assertEquals(1, checked.exitCode(), checked.err());
+        assertEquals("", checked.out());
+        assertEquals("", checked.err());
+    }
+
+    @Test
     void jarsReplaceIndexArtifactsWithTheSameName() {
         final Scenario scenario = brokenScenario();
         final Path index = index(scenario);

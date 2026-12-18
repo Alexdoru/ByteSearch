@@ -15,8 +15,9 @@ import picocli.CommandLine.Spec;
 import picocli.CommandLine.Model.CommandSpec;
 
 import java.io.IOException;
-import java.io.PrintStream;
+import java.io.PrintWriter;
 import java.io.UncheckedIOException;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -112,9 +113,15 @@ final class CheckLinkageCommand implements Callable<Integer> {
             description = "Lowest severity that makes the exit code 1. Default: ${DEFAULT-VALUE}.")
     private FailOn failOn;
 
+    @Option(names = "--no-log", description = "Don't print the progress (index file summary, parsed jars, timings).")
+    private boolean noLog;
+
     @Override
     public Integer call() {
-        final PrintStream log = new PrintStream(System.err, true, StandardCharsets.UTF_8);
+        final List<OutputSpec> specs = outputs.isEmpty() ? List.of(new OutputSpec()) : outputs;
+        final boolean reportOnStdout = specs.stream().anyMatch(output -> output.file == null);
+        final PrintWriter log = reportOnStdout || noLog ? spec.commandLine().getErr() : spec.commandLine().getOut();
+        final PrintWriter progress = noLog ? new PrintWriter(Writer.nullWriter()) : log;
         final LinkageOptions options = LinkageOptions.builder()
                 .all(all)
                 .newJars(newJars)
@@ -135,8 +142,7 @@ final class CheckLinkageCommand implements Callable<Integer> {
                 .annotations(annotations)
                 .showDuplicates(showDuplicates)
                 .build();
-        final Report report = new CheckLinkage(log).run(options);
-        final List<OutputSpec> specs = outputs.isEmpty() ? List.of(new OutputSpec()) : outputs;
+        final Report report = new CheckLinkage(progress, log).run(options);
         for (final OutputSpec output : specs) {
             final String rendered = output.format.renderer(markdownLimit, showIgnored).render(report);
             if (output.file == null) {

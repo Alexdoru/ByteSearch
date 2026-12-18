@@ -1,13 +1,13 @@
-package bytesearch.cli;
+package bytesearch.index;
 
 import java.util.Locale;
 
-final class ByteSizes {
+public final class ByteSizes {
 
     private ByteSizes() {
     }
 
-    static String format(long bytes) {
+    public static String format(long bytes) {
         if (bytes < 1024) {
             return bytes + " B";
         }

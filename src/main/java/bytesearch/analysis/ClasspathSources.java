@@ -33,8 +33,14 @@ final class ClasspathSources {
     private ClasspathSources() {
     }
 
-    /** @param index the index file's header, or null without --index */
-    record Loaded(List<Artifact> classpath, List<Artifact> platform, IndexHeader index) {
+    /**
+     * @param index         the index file's header, or null without --index
+     * @param indexSummary  the index file's summary, or null without --index
+     * @param classpathJars the --classpath artifacts parsed from jars
+     * @param platformJars  the --platform artifacts parsed from jars
+     */
+    record Loaded(List<Artifact> classpath, List<Artifact> platform, IndexHeader index, IndexSummary indexSummary,
+                  List<Artifact> classpathJars, List<Artifact> platformJars) {
     }
 
     /**
@@ -53,14 +59,15 @@ final class ClasspathSources {
         final List<Artifact> platformJars = loader.loadAll(JarInputs.expand(platformArgs));
         MetadataLoader.apply(metadata, TargetDetector.flatten(classpathJars), diagnostics);
         if (summary == null) {
-            return new Loaded(classpathJars, platformJars, null);
+            return new Loaded(classpathJars, platformJars, null, null, classpathJars, platformJars);
         }
         final Set<String> classpathNames = names(classpathJars);
         final Set<String> platformNames = names(platformJars);
         final IndexData data = format.read(indexFile, entry -> !(entry.role() == IndexEntry.Role.PLATFORM
                 ? platformNames : classpathNames).contains(entry.name()));
         return new Loaded(merge(summary.entries(), IndexEntry.Role.CLASSPATH, data.classpath(), classpathJars),
-                merge(summary.entries(), IndexEntry.Role.PLATFORM, data.platform(), platformJars), data.header());
+                merge(summary.entries(), IndexEntry.Role.PLATFORM, data.platform(), platformJars), data.header(),
+                summary, classpathJars, platformJars);
     }
 
     /** Facts are extracted when indexing, so an API the index file wasn't built with has none in it. */

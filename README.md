@@ -87,6 +87,7 @@ java -jar bytesearch-<version>-all.jar check-linkage \
 --output <file>               file for the preceding --format, default standard output
 --markdown-limit <chars>      maximum size of markdown reports, default 60000 (fits a GitHub comment)
 --fail-on error|warning|never lowest severity that makes the exit code 1, default error
+--no-log                      don't print the progress (index file summary, parsed jars, timings); warnings go to stderr
 ```
 
 - The classpath artifact that `--new` replaces is found by shared class names (or named with `--target`) and removed
@@ -223,6 +224,7 @@ java -jar bytesearch-<version>-all.jar check-linkage --index deps.bsindex --new 
 --config <file>...            config files whose reflectionApis are extracted into the index
 --out <file>                  the index file to write; required
 --info-out <file>             also write the index file's info JSON
+--no-log                      don't print the progress (timings, index file summary); warnings go to stderr
 ```
 
 - The index is always built from scratch from the given jars.

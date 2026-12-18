@@ -16,6 +16,7 @@ import bytesearch.core.resolve.ReferenceEvaluator;
 import bytesearch.core.world.ClassIndex;
 import bytesearch.core.world.World;
 import bytesearch.index.IndexHeader;
+import bytesearch.index.IndexSummaryPrinter;
 import bytesearch.metadata.MetadataFile;
 import bytesearch.metadata.MetadataLoader;
 import bytesearch.report.Finding;
@@ -24,12 +25,13 @@ import bytesearch.report.FindingGroups;
 import bytesearch.report.Report;
 import bytesearch.report.Severity;
 
-import java.io.PrintStream;
+import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -44,10 +46,15 @@ public final class CheckLinkage {
 
     private static final int DUPLICATE_PACKAGE_STATS_LIMIT = 20;
 
-    private final PrintStream log;
+    private final PrintWriter progress;
+    private final PrintWriter log;
 
-    /** @param log receives warnings, timings and the --show-duplicate output */
-    public CheckLinkage(PrintStream log) {
+    /**
+     * @param progress receives the index summary, the parsed jars and the timings per phase
+     * @param log      receives warnings and the --show-duplicate output
+     */
+    public CheckLinkage(PrintWriter progress, PrintWriter log) {
+        this.progress = progress;
         this.log = log;
     }
 
@@ -72,6 +79,10 @@ public final class CheckLinkage {
         final List<Artifact> oldTops = loader.loadAll(JarInputs.expand(options.oldJars()));
         final Artifact rtJar = options.jdk8Rt() == null ? null : loader.load(options.jdk8Rt());
         timings.put("load", millisSince(phase));
+        if (sources.indexSummary() != null) {
+            IndexSummaryPrinter.print(progress, options.index(), sources.indexSummary());
+        }
+        logParsedJars(newTops, oldTops, sources, rtJar);
 
         final List<Artifact> classpathAll = TargetDetector.flatten(classpathTops);
         final List<Artifact> platformAll = TargetDetector.flatten(sources.platform());
@@ -136,10 +147,12 @@ public final class CheckLinkage {
         timings.put("analysis", millisSince(phase));
         timings.put("total", millisSince(start));
 
-        timings.forEach((name, ms) -> log.println("[timing] " + name + ": " + ms + " ms"));
+        timings.forEach((name, ms) -> progress.println("[timing] " + name + ": " + ms + " ms"));
+        progress.flush();
         for (final String warning : diagnostics.warnings()) {
             log.println("warning: " + warning);
         }
+        log.flush();
         return report(options, metadata, sources.index(), timings, findings, preexisting, unknown, diagnostics,
                 newAll, oldAll, consumers, platformAll, rtJar);
     }
@@ -220,6 +233,28 @@ public final class CheckLinkage {
                 .limit(DUPLICATE_PACKAGE_STATS_LIMIT)
                 .forEach(e -> log.println("[duplicates]   " + e.getKey() + "/ in " + e.getValue().size()
                         + " artifacts: " + String.join(", ", e.getValue())));
+    }
+
+    private void logParsedJars(List<Artifact> newTops, List<Artifact> oldTops, ClasspathSources.Loaded sources,
+                               Artifact rtJar) {
+        progress.println();
+        progress.println("Parsed jars:");
+        progress.printf(Locale.ROOT, "%-10s %8s  %s%n", "ROLE", "CLASSES", "ARTIFACT");
+        logArtifacts("target-new", newTops);
+        logArtifacts("target-old", oldTops);
+        logArtifacts("classpath", sources.classpathJars());
+        logArtifacts("platform", sources.platformJars());
+        if (rtJar != null) {
+            logArtifacts("jdk8-rt", List.of(rtJar));
+        }
+        progress.flush();
+    }
+
+    private void logArtifacts(String role, List<Artifact> tops) {
+        for (final Artifact artifact : TargetDetector.flatten(tops)) {
+            progress.printf(Locale.ROOT, "%-10s %8d  %s%s  [%s]%n", role, artifact.classes().size(), artifact.getName(),
+                    artifact.getVersion() == null ? "" : " " + artifact.getVersion(), artifact.getOrigin());
+        }
     }
 
     private static long millisSince(long nanos) {

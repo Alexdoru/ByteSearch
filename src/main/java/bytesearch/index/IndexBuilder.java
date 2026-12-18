@@ -14,7 +14,7 @@ import bytesearch.metadata.MetadataLoader;
 import com.google.gson.Gson;
 
 import java.io.IOException;
-import java.io.PrintStream;
+import java.io.PrintWriter;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,11 +29,16 @@ import java.util.Map;
 /** Runs {@code index}: parses a classpath and platform classes once and writes them to an index file (SPEC §A6). */
 public final class IndexBuilder {
 
-    private final PrintStream log;
+    private final PrintWriter progress;
+    private final PrintWriter log;
     private final IndexFormat format = IndexFormat.current();
 
-    /** @param log receives warnings */
-    public IndexBuilder(PrintStream log) {
+    /**
+     * @param progress receives the written index file's summary and the timings per phase
+     * @param log      receives warnings
+     */
+    public IndexBuilder(PrintWriter progress, PrintWriter log) {
+        this.progress = progress;
         this.log = log;
     }
 
@@ -89,9 +94,13 @@ public final class IndexBuilder {
             write(options.infoOut(), info.toJson());
         }
         timings.put("total", millisSince(start));
+        IndexSummaryPrinter.print(progress, options.out(), summary);
+        timings.forEach((name, ms) -> progress.println("[timing] " + name + ": " + ms + " ms"));
+        progress.flush();
         for (final String warning : diagnostics.warnings()) {
             log.println("warning: " + warning);
         }
+        log.flush();
         return new Result(info, summary, timings);
     }
 
