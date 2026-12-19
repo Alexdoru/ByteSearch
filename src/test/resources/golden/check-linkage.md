@@ -18,12 +18,10 @@
   [`c/Sub.hook(I)V`](https://example.com/src/c/Sub.java)  
   c/Sub.hook (I)V no longer overrides t/Base.hook (I)V
 
-<details><summary>Ignored by configuration (1)</summary>
+#### Ignored by configuration (1)
 
 - **ERROR** `MISSING_METHOD` `t/Api.other ()V` in target  
   [`c/User.use()V`](https://example.com/src/c/User.java#L5) line 5 - `java.lang.NoSuchMethodError`  
   Method t/Api.other ()V not found  
   _Ignored: fix pending_
-
-</details>
 

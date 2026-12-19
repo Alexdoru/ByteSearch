@@ -15,9 +15,7 @@ public final class MarkdownRenderer implements Renderer {
     public static final String MARKER = "<!-- bytesearch-report -->";
     public static final int DEFAULT_LIMIT = 60_000;
 
-    /** A section with more findings than this is collapsed. */
-    private static final int COLLAPSE_THRESHOLD = 5;
-    /** Room kept for closing tags and the truncation note. */
+    /** Room kept for the truncation note. */
     private static final int FOOTER_RESERVE = 200;
     /** GitHub treats {@code @name} as a mention unless the {@code @} follows a word character. */
     private static final Pattern MENTION = Pattern.compile("(?<![\\w`])@[A-Za-z0-9](?:[\\w$/-]|\\.(?=\\w))*");
@@ -49,8 +47,8 @@ public final class MarkdownRenderer implements Renderer {
         boolean truncated = false;
         for (final Map.Entry<String, List<Finding>> section : ReportSections.byArtifact(report.findings()).entrySet()) {
             final List<Finding> findings = section.getValue();
-            final int written = section(out, "#### " + escape(section.getKey()) + " (" + sectionCounts(findings) + ")",
-                    findings, FindingGroups.group(findings).size() > COLLAPSE_THRESHOLD, null);
+            final int written = section(out, escape(section.getKey()) + " (" + sectionCounts(findings) + ")",
+                    findings);
             remaining -= written;
             if (written < findings.size()) {
                 truncated = true;
@@ -59,15 +57,15 @@ public final class MarkdownRenderer implements Renderer {
         }
         if (!truncated) {
             final List<Finding> preexisting = ReportSections.preexisting(report.findings());
-            final int written = section(out, null, preexisting, true, "Pre-existing problems, not caused by this change ("
-                    + FindingGroups.group(preexisting).size() + ")");
+            final int written = section(out, "Pre-existing problems, not caused by this change ("
+                    + FindingGroups.group(preexisting).size() + ")", preexisting);
             remaining -= written;
             truncated = written < preexisting.size();
         }
         if (!truncated && showIgnored) {
             final List<Finding> ignored = ReportSections.ignored(report.findings());
-            final int written = section(out, null, ignored, true,
-                    "Ignored by configuration (" + FindingGroups.group(ignored).size() + ")");
+            final int written = section(out, "Ignored by configuration (" + FindingGroups.group(ignored).size() + ")",
+                    ignored);
             remaining -= written;
         }
         if (remaining > 0) {
@@ -137,30 +135,19 @@ public final class MarkdownRenderer implements Renderer {
     }
 
     /** @return how many findings fit under the size limit */
-    private int section(StringBuilder out, String heading, List<Finding> findings, boolean collapse, String summary) {
+    private int section(StringBuilder out, String heading, List<Finding> findings) {
         if (findings.isEmpty()) {
             return 0;
         }
-        if (heading != null) {
-            out.append(heading).append('\n').append('\n');
-        }
-        final List<FindingGroups.Group> groups = FindingGroups.group(findings);
-        if (collapse) {
-            out.append("<details><summary>")
-                    .append(summary != null ? escape(summary) : ReportSections.plural(groups.size(), "problem"))
-                    .append("</summary>\n\n");
-        }
+        out.append("#### ").append(heading).append('\n').append('\n');
         int written = 0;
-        for (final FindingGroups.Group group : groups) {
+        for (final FindingGroups.Group group : FindingGroups.group(findings)) {
             final String block = (written == 0 ? "" : "\n") + group(group);
             if (out.length() + block.length() + FOOTER_RESERVE > limit) {
                 break;
             }
             out.append(block);
             written += group.size();
-        }
-        if (collapse) {
-            out.append("\n</details>\n");
         }
         out.append('\n');
         return written;

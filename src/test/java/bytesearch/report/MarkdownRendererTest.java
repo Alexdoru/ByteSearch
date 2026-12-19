@@ -62,14 +62,15 @@ class MarkdownRendererTest {
     }
 
     @Test
-    void sectionsWithManyFindingsAreCollapsed() {
+    void sectionsWithManyFindingsAreNotCollapsed() {
         final List<Finding> findings = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
             findings.add(finding("big", i, Severity.ERROR));
         }
         findings.add(finding("small", 0, Severity.WARNING));
         final String markdown = new MarkdownRenderer().render(report(findings));
-        assertTrue(markdown.contains("#### big (6 errors)\n\n<details><summary>6 problems</summary>"), markdown);
+        assertTrue(markdown.contains("#### big (6 errors)\n\n- **ERROR**"), markdown);
+        assertFalse(markdown.contains("<details>"), markdown);
         assertTrue(markdown.contains("not found\n\n- **ERROR**"), "blank line between entries");
         assertTrue(markdown.contains("#### small (1 warning)\n\n- "), markdown);
         assertTrue(markdown.indexOf("#### big") < markdown.indexOf("#### small"), "errors first");
@@ -109,7 +110,7 @@ class MarkdownRendererTest {
         assertFalse(hidden.contains("Ignored by configuration"), hidden);
         assertFalse(hidden.contains("more finding"), hidden);
         final String shown = new MarkdownRenderer(MarkdownRenderer.DEFAULT_LIMIT, true).render(report);
-        assertTrue(shown.contains("<details><summary>Ignored by configuration (1)</summary>"), shown);
+        assertTrue(shown.contains("#### Ignored by configuration (1)\n\n"), shown);
         assertTrue(shown.contains("_Ignored: why_"), shown);
     }
 
@@ -123,7 +124,6 @@ class MarkdownRendererTest {
         final String markdown = new MarkdownRenderer(limit).render(report(findings));
         assertTrue(markdown.length() <= limit, "length " + markdown.length());
         assertTrue(markdown.matches("(?s).*_\\d+ more findings in the JSON report\\._\n$"), markdown);
-        assertTrue(markdown.contains("</details>"), "collapsed section is closed");
         assertFalse(new MarkdownRenderer().render(report(findings)).contains("more findings"));
     }
 }
