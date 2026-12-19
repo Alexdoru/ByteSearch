@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "bytesearch"
-version = "0.2"
+version = providers.gradleProperty("version").getOrElse("0.2")
 
 repositories {
     mavenCentral()

@@ -1,9 +1,13 @@
 name: Build and test
 
 on:
-  push:
-    branches: [master]
+  merge_group:
+    types: [checks_requested]
   pull_request:
+    branches: [ master, main, release/** ]
+
+  push:
+    branches: [ master, main, release/** ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,7 +17,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  build-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
