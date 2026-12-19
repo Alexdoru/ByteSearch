@@ -2,6 +2,8 @@ package bytesearch.report;
 
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -17,6 +19,8 @@ public final class MarkdownRenderer implements Renderer {
     private static final int COLLAPSE_THRESHOLD = 5;
     /** Room kept for closing tags and the truncation note. */
     private static final int FOOTER_RESERVE = 200;
+    /** GitHub treats {@code @name} as a mention unless the {@code @} follows a word character. */
+    private static final Pattern MENTION = Pattern.compile("(?<![\\w`])@[A-Za-z0-9](?:[\\w$/-]|\\.(?=\\w))*");
 
     private final int limit;
     private final boolean showIgnored;
@@ -212,8 +216,23 @@ public final class MarkdownRenderer implements Renderer {
         return out.toString();
     }
 
-    /** Escapes text outside code spans so names like {@code <init>} aren't read as HTML. */
+    /**
+     * Escapes text outside code spans so names like {@code <init>} aren't read as HTML, and puts annotation names
+     * like {@code @Inject} in code spans so GitHub doesn't read them as user mentions.
+     */
     static String escape(String text) {
+        final Matcher mention = MENTION.matcher(text);
+        final StringBuilder out = new StringBuilder();
+        int start = 0;
+        while (mention.find()) {
+            out.append(escapePlain(text.substring(start, mention.start()))).append('`').append(mention.group())
+                    .append('`');
+            start = mention.end();
+        }
+        return out.append(escapePlain(text.substring(start))).toString();
+    }
+
+    private static String escapePlain(String text) {
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("*", "\\*")
                 .replace("_", "\\_");
     }

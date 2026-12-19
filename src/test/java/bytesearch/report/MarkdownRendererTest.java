@@ -53,6 +53,15 @@ class MarkdownRendererTest {
     }
 
     @Test
+    void annotationNamesAreNotMentions() {
+        final String markdown = new MarkdownRenderer().render(report(List.of(finding("a", 0, Severity.ERROR,
+                "t/Api.m ()V", "@Inject handler h_1()V: @At(\"INVOKE\", target = t/Api.m()V) matches nothing in @Pseudo."))));
+        assertTrue(markdown.contains("`@Inject` handler h\\_1()V: `@At`(\"INVOKE\", target = t/Api.m()V) matches nothing"
+                + " in `@Pseudo`."), markdown);
+        assertFalse(markdown.matches("(?s).*(?<![\\w`])@\\w.*"), markdown);
+    }
+
+    @Test
     void sectionsWithManyFindingsAreCollapsed() {
         final List<Finding> findings = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
