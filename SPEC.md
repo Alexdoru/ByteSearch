@@ -10,7 +10,7 @@ The second is **`search`**: ad-hoc queries over the whole classpath's bytecode (
 
 This document has two parts:
 - **Part A — ByteSearch:** the generic tool. Must not contain anything specific to Minecraft or GTNH.
-- **Part B — GTNH integration:** how GT New Horizons uses the tool: background, Minecraft-specific inputs, scripts and CI workflows. Everything ecosystem-specific lives here, and in the repository under `integrations/gtnh/`.
+- **Part B — GTNH integration:** how GT New Horizons uses the tool: background, Minecraft-specific inputs, scripts and CI workflows. Everything ecosystem-specific lives here, and in DreamAssemblerXXL's `bytesearch/` folder (daily index build), the mod repositories' `.github/workflows/` (PR workflow) and `integrations/gtnh/` (GTNH README).
 
 ---
 
@@ -67,7 +67,7 @@ A single Gradle project with packages is fine; split into subprojects only if it
 ```
 src/...                     the tool
 examples/github-actions/    a generic example workflow (§A10)
-integrations/gtnh/          everything GTNH-specific (Part B): scripts, workflows, config, docs
+integrations/gtnh/          GTNH documentation (Part B); its scripts and workflows live in DreamAssemblerXXL and the mod repositories
 ```
 
 ---
@@ -611,7 +611,7 @@ java -jar bytesearch.jar search --classpath path/to/jars --refs-to 'com/example/
 
 # Part B — GTNH integration
 
-Everything in this part lives in `integrations/gtnh/` in the repository (scripts, workflow files, config, and a `README.md` that holds this part's documentation). Nothing here may require changes to the tool's code; if it seems to, the tool is missing a generic feature, and that goes in Part A.
+The daily index build (§B2–§B5) lives in the DreamAssemblerXXL repository: its scripts, config and platform build are in its `bytesearch/` folder (with a `README.md` documenting them), and its steps are part of `daily-modpack-build.yml` itself. The PR workflow (§B6) lives in each mod repository's `.github/workflows/`. Nothing here may require changes to the tool's code; if it seems to, the tool is missing a generic feature, and that goes in Part A.
 
 ## B1. Background
 - GT New Horizons (GTNH) is a Minecraft **1.7.10 / Forge** modpack with ~250 mods (the artifacts), most maintained under the `GTNewHorizons` GitHub org, each in its own repository with its own release cycle.
@@ -635,17 +635,18 @@ Everything in this part lives in `integrations/gtnh/` in the repository (scripts
 ## B2. Platform classes (Minecraft + Forge)
 GTNH's platform classes are Minecraft 1.7.10 + Forge, **in the same naming as release jars** (MCP class names, SRG member names), passed to `index --platform`.
 
-**Task for the implementer:** find out where RetroFuturaGradle (the build system GTNH uses) stores the SRG-named Minecraft 1.7.10 jar and the Forge classes after `setupCIWorkspace` (it needs SRG-named classes for `reobfJar`). Document in `integrations/gtnh/README.md` how the daily build step obtains them.
+No published jar has them: the Forge universal jar holds its changes to Minecraft only as binary patches against the notch-named vanilla jars (and its own classes reference Minecraft by notch names), RetroFuturaGradle's `srg_merged_minecraft.jar` is unpatched and its `recompiled_minecraft` jar is MCP-named. DreamAssemblerXXL's `bytesearch/platform/` is a small RetroFuturaGradle project that rebuilds them as Forge does at runtime: apply the universal jar's client and server binary patches to the vanilla jars, add the universal jar's classes, merge both sides, remap notch → SRG with Forge's own access transformers. Its output (plus Minecraft's and Forge's libraries) is kept in the Actions cache of the daily workflow and never published. Details in DreamAssemblerXXL's `bytesearch/README.md`.
 
 ## B3. Metadata generator
-`integrations/gtnh/make-metadata.py`: a dependency-free Python 3 script that reads **local copies** of a manifest (`daily.json`) and `gtnh-assets.json` and writes a ByteSearch metadata file (§A3.2):
-- `label`: `"GTNH <manifest version>"` (e.g. `GTNH daily`); `version`: the manifest's `config`.
+DreamAssemblerXXL `bytesearch/make-metadata.py`: a dependency-free Python 3 script that reads **local copies** of a manifest (`daily.json`) and `gtnh-assets.json` and writes a ByteSearch metadata file (§A3.2):
+- `label`: `"GTNH <manifest version>"` (e.g. `GTNH daily`), plus ` #<run number>` when `--run-number` is given; `version`: the manifest's `config`.
+- `--side <pack side>` (e.g. `CLIENT_JAVA9`) keeps only the manifest entries that pack variant contains (same rules as the assembler's `Side.valid_mod_sides`), so mods that aren't in the indexed zip aren't reported as unmatched.
 - For each manifest entry (`github_mods` + `external_mods`): find the assets mod by `name` and the version by `version_tag == version`, and emit `{ file: <version filename>, name, version, attributes: { side, source } }`.
-- For GitHub mods with a `repo_url`: `sourceUrlTemplate` = `<repo_url>/blob/<version_tag>/src/main/java/{path}#L{line}`.
-- Mods whose version can't be found, or that are private, go to `missing` with a reason.
+- For mods with a `repo_url` that aren't private: `sourceUrlTemplate` = `<repo_url>/blob/<version_tag>/src/main/java/{path}#L{line}`. Private mods are in the pack, so they get an entry, just without a source link.
+- Mods or versions that can't be found, or versions without a file, go to `missing` with a reason.
 
 ## B4. GTNH config
-`integrations/gtnh/bytesearch-gtnh.json`: the GTNH-wide config passed to `index` and `check-linkage`, containing at least `reflectionApis` for Forge's helpers: `cpw/mods/fml/relauncher/ReflectionHelper` (`findField`, `findMethod`, `getPrivateValue`, `setPrivateValue`) and `cpw/mods/fml/common/ObfuscationReflectionHelper` (`getPrivateValue`, `setPrivateValue`), with the right `classArg`/`nameArgs` for each overload. A mod repository's own `bytesearch.json` (repo root, optional) is merged after it.
+DreamAssemblerXXL `bytesearch/bytesearch-gtnh.json`: the GTNH-wide config passed to `index` and `check-linkage`, containing at least `reflectionApis` for Forge's helpers: `cpw/mods/fml/relauncher/ReflectionHelper` (`findField`, `findMethod`, `getPrivateValue`, `setPrivateValue`) and `cpw/mods/fml/common/ObfuscationReflectionHelper` (`getPrivateValue`, `setPrivateValue`), with the right `classArg`/`nameArgs` for each overload. A mod repository's own `bytesearch.json` (repo root, optional) is merged after it.
 
 ## B5. Daily build step and publishing
 The index is built by the DreamAssemblerXXL **daily modpack build** workflow (`.github/workflows/daily-modpack-build.yml`) and published as an **artifact of that workflow run**, alongside its other artifacts. Nothing is published to releases.
@@ -655,36 +656,37 @@ How that workflow works today (relevant parts):
 - The `build` job assembles the pack, moves the zips to `GTNH-daily-<today>-*.zip` ("Relocate built zips" step), and uploads a `daily-build-bundle` artifact (1-day retention) containing all the pack zips, `releases/manifests/daily.json` and `gtnh-assets.json`. The mod jars only exist **inside those zips**.
 - The `test` job tests the pack, then the `upload` job uploads the public artifacts and creates the release in `GTNH-Daily-Builds`.
 
-Deliver `integrations/gtnh/daily-build-steps.example.yml`: documented **steps to add to the existing `build` job** of `daily-modpack-build.yml`, right after its "Relocate built zips" step. At that point everything needed is already on the runner's disk (the Java 17-26 Prism zip, `releases/manifests/daily.json`, `gtnh-assets.json`), so **no pack artifact is downloaded**. In particular, don't download `daily-build-bundle`: artifacts can only be downloaded whole, and the bundle contains every pack zip.
-- Every step has `if: steps.release-changes.outputs.unchanged != 'true'` and **`continue-on-error: true`**, so a ByteSearch problem can never fail the daily build.
+The index is built by **steps in the existing `build` job** of `daily-modpack-build.yml`, right after its "Relocate built zips" step. At that point everything needed is already on the runner's disk (the Java 17-26 Prism zip, `releases/manifests/daily.json`, `gtnh-assets.json`), so **no pack artifact is downloaded**. In particular, don't download `daily-build-bundle`: artifacts can only be downloaded whole, and the bundle contains every pack zip.
+- Every step runs only when the pack was built (`steps.release-changes.outputs.unchanged != 'true'`, or the previous ByteSearch step succeeded) and has **`continue-on-error: true`**, so a ByteSearch problem can never fail the daily build.
 - Steps:
   1. Extract the mod jars from the **Java 17-26 Prism/MultiMC zip** (`GTNH-daily-<today>-mmcprism-java17-26.zip`) into a temporary folder outside the paths the job uploads. The server zips lack client-only mods, and the Java 17-26 variant is the one indexed (the Java 8 zip isn't used). Only the mod folders are needed (e.g. `unzip ... '*/.minecraft/mods/*'`).
-  2. Get the ByteSearch release jar (pinned version) and the platform classes (§B2). These are small downloads.
-  3. `python3 make-metadata.py --manifest releases/manifests/daily.json --assets gtnh-assets.json --out gtnh-daily.metadata.json`
+  2. Get the ByteSearch release jar (pinned by `BYTESEARCH_VERSION` in the workflow) and the platform classes (§B2: restored from the Actions cache, or built and cached on a miss).
+  3. `python3 bytesearch/make-metadata.py --manifest releases/manifests/daily.json --assets gtnh-assets.json --side CLIENT_JAVA9 --run-number <run> --out gtnh-daily.metadata.json`
   4. `java -jar bytesearch.jar index --classpath <extracted>/.minecraft/mods/** --platform <...> --metadata gtnh-daily.metadata.json --config bytesearch-gtnh.json --out gtnh-daily.bsindex --info-out gtnh-daily-index.json` (`/**` also covers subfolders such as `mods/1.7.10/`).
   5. Upload **one artifact** named `bytesearch-index` containing `gtnh-daily.bsindex` and `gtnh-daily-index.json` (the info JSON, §A6.4), with the repository's default artifact retention. It's an artifact of the same workflow run as the pack.
   6. Delete the extracted folder.
-- These steps add their run time to the `build` job, which delays the `test` job by the same amount. Measure it on the real pack and report it in `integrations/gtnh/README.md`; the target is under 2 minutes in total. If it's much longer, the fallback is to move steps 3–5 into a separate job fed by a **small** dedicated artifact uploaded from the `build` job (just the extracted mods folder, `daily.json` and `gtnh-assets.json`), never by the bundle.
+- These steps add their run time to the `build` job, which delays the `test` job by the same amount. Measure it on the real pack and report it in DreamAssemblerXXL's `bytesearch/README.md`; the target is under 2 minutes in total. If it's much longer, the fallback is to move steps 3–5 into a separate job fed by a **small** dedicated artifact uploaded from the `build` job (just the extracted mods folder, `daily.json` and `gtnh-assets.json`), never by the bundle.
 
 The info JSON's `version` is the manifest `config` (e.g. `2.10.0-nightly-2026-12-11`), and `make-metadata.py` should also put the daily build's run number into the metadata `label` (e.g. `GTNH daily #1234`) so PR reports can link to the exact run.
 
 ## B6. PR workflows
 Modelled on `GTNH-Actions-Workflows/.github/workflows/latest-daily-integration-test.yml` and its template:
 
-1. **Reusable workflow** `integrations/gtnh/bytesearch-check.yml` (`on: workflow_call`), intended to eventually live in `GTNH-Actions-Workflows`:
+1. **PR workflow** `.github/workflows/linkage-check.yml`, self-contained in each mod repository (first in the GTNHLib fork). GitHub can only call reusable workflows from a repository's `.github/workflows/`, so a later reusable version belongs in `GTNH-Actions-Workflows` (`on: workflow_call`) with the shim of item 2:
    - Runs on `workflow_run` completion of **"Build and test"** for `pull_request` events, so it has a token that can post statuses/comments even for fork PRs. It **never checks out or executes PR code**: it only downloads the built jars.
    - Steps:
-     1. Find the PR (same lookup as the existing integration-test workflow) and set commit status `ByteSearch` = pending.
+     1. Find the PR (same lookup as the existing integration-test workflow) and set commit status `LinkageCheck` = pending.
      2. Download artifact `${repository_id}-build-libs` from the triggering run. Choose the main jar: the one without a classifier (exclude `-dev`, `-sources`, `-api`, `-javadoc`, …). If ambiguous, fail with a clear message.
      3. **Baseline (`--old`)**: the base branch's build artifact, cached (see "Baseline caching" below). If none is available, omit `--old` so the daily version stored in the index is used, and say so in the report.
      4. **Index:** find the latest run of `daily-modpack-build.yml` in `GTNewHorizons/DreamAssemblerXXL` on `master` **whose conclusion is `success`** (`GET /repos/GTNewHorizons/DreamAssemblerXXL/actions/workflows/daily-modpack-build.yml/runs?branch=master&status=success&per_page=1`). Runs that failed, were cancelled (including "no changes" days) or are still in progress are never used. Download that run's `bytesearch-index` artifact. If that run has no such artifact (e.g. the index job failed that day), fall back to the next most recent successful run that has one, looking back a bounded number of runs (e.g. 10). Cache the index with `actions/cache`, keyed on the daily run id.
-     5. Read `toolVersion` from `gtnh-daily-index.json`, download that ByteSearch release jar (unless pinned) and verify the index `sha256`. Also fetch `bytesearch-gtnh.json`.
+     5. Read `toolVersion` from `gtnh-daily-index.json`, download that ByteSearch release jar (unless pinned) and verify the index `sha256`. Also fetch `bytesearch-gtnh.json` from DreamAssemblerXXL (`bytesearch/bytesearch-gtnh.json`).
      6. If no usable index was found, or it can't be read: set the commit status to `error` ("ByteSearch index unavailable") and stop. This is an infrastructure problem, not a PR failure.
      7. Run `check-linkage --index gtnh-daily.bsindex --new <pr jar> [--old <base jar>] --config bytesearch-gtnh.json [--config bytesearch.json] --fail-on error` with markdown + json output.
      8. Report (see "Reporting on the PR" below).
-   - Inputs: `bytesearch-version` (optional pin, default: `toolVersion` from the info JSON), `comment` (bool, default true), `mixins` (bool, default false), `reflection` (bool, default false). The two booleans map to the `--mixins` and `--reflection` flags.
-   - **Verify during implementation:** whether the default `GITHUB_TOKEN` of a mod repository's workflow can download artifacts from another public repository's workflow runs (`actions/download-artifact` with `repository` + `run-id` + `github-token`). If it can't, document the org-level secret (a token with `actions: read` on DreamAssemblerXXL) the workflow needs.
-2. **Template** `integrations/gtnh/bytesearch.yml` for mod repos: a thin `workflow_run` shim calling the reusable workflow, like the existing integration-test template.
+   - Settings (workflow `env`; inputs once it's reusable): `BYTESEARCH_VERSION` (optional pin, default: `toolVersion` from the info JSON), `BYTESEARCH_COMMENT` (default true), `BYTESEARCH_MIXINS`, `BYTESEARCH_REFLECTION` and `BYTESEARCH_ANNOTATIONS` (default true), and the DreamAssemblerXXL / ByteSearch repositories to use. The three flags map to `--mixins`, `--reflection` and `--annotations`.
+   - The repository's own `bytesearch.json` is read from the PR's base branch, so a PR can't silence its own findings.
+   - **Verify on the first run:** whether the default `GITHUB_TOKEN` can download artifacts from another public repository's workflow runs. The workflow uses `secrets.BYTESEARCH_INDEX_TOKEN` (a token with `actions: read` on DreamAssemblerXXL) when it's set, the default token otherwise.
+2. **Later, template** for mod repos: a thin `workflow_run` shim calling the reusable workflow in `GTNH-Actions-Workflows`, like the existing integration-test template.
 
 **Baseline caching.** Building or downloading the base artifact on every push is wasteful, so:
 - Find the latest successful "Build and test" run on the PR's base branch (push event) and note its `head_sha`.
@@ -693,9 +695,9 @@ Modelled on `GTNH-Actions-Workflows/.github/workflows/latest-daily-integration-t
 - The cache also keeps the baseline available after the base run's artifact expires (as long as the cache entry is used at least once a week, GitHub's eviction rule for unused caches).
 
 **Reporting on the PR.**
-- **ERRORs fail the check:** commit status `ByteSearch` = `failure`, with a description like "2 mods broken: 5 errors, 1 warning".
+- **ERRORs fail the check:** commit status `LinkageCheck` = `failure`, with a description like "2 mods broken: 5 errors, 1 warning".
 - **WARNINGs never fail the check and never block merging:** with only warnings, the commit status is `success` with a description like "passed with 3 warnings".
-- **PR comment:** whenever there's at least one ERROR or WARNING, the bot posts (or updates, found by the `<!-- bytesearch-report -->` marker) one comment with the markdown report, ERRORs first, then WARNINGs, each clearly labelled. If a later push fixes everything, the bot edits the same comment to say all findings are resolved, rather than leaving a stale report. No comment is posted for a PR that never had findings.
+- **PR comment, only while there are ERRORs**, kept short to limit noise in the PR feed: a heading with the counts (`LinkageCheck: ❌ 58 errors, 0 warnings`) and one line naming the checked jar and commit, the daily build, the baseline and the workflow run (where the full report is). On each run the bot first deletes its previous comment (found by the `<!-- bytesearch-report -->` marker), then posts a new one if there are still errors, so a push that still has errors shows up as new in the feed. Once all errors are fixed, the comment is just deleted. Warnings alone never produce a comment.
 - Always write the markdown to `$GITHUB_STEP_SUMMARY` and upload the JSON report as an artifact.
 - The report header names the daily build used (label, `config`, and a link to the daily workflow run).
 
@@ -724,7 +726,7 @@ java -jar bytesearch.jar search --classpath "<instance>/.minecraft/mods/**" --re
 4. **M4:** reflection checks (`--reflection`, §A4.6).
 5. **M5:** annotation checks (`--annotations`, §A4.11): parameter annotations and annotation defaults in the model and the index file, fixture tests.
 6. **M6:** performance pass.
-7. **M7:** GTNH integration: platform-classes investigation, `make-metadata.py`, `bytesearch-gtnh.json`, daily build steps, PR workflows (incl. baseline caching and PR comment), GTNH README.
+7. **M7:** GTNH integration: in DreamAssemblerXXL, the platform build, `make-metadata.py`, `bytesearch-gtnh.json` and the daily build steps; the PR workflow in the mod repositories (incl. baseline caching and PR comment); the GTNH README in `integrations/gtnh/`.
 8. **M8:** `search` and `usages`.
 
 Each milestone ends with passing tests and an updated README.
