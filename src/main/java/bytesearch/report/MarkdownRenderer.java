@@ -70,7 +70,7 @@ public final class MarkdownRenderer implements Renderer {
         }
         if (remaining > 0) {
             out.append('\n').append("_").append(ReportSections.plural(remaining, "more finding"))
-                    .append(" in the JSON report._\n");
+                    .append(" in the full report._\n");
         }
         return out.toString();
     }

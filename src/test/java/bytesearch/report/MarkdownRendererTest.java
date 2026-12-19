@@ -123,7 +123,7 @@ class MarkdownRendererTest {
         final int limit = 5_000;
         final String markdown = new MarkdownRenderer(limit).render(report(findings));
         assertTrue(markdown.length() <= limit, "length " + markdown.length());
-        assertTrue(markdown.matches("(?s).*_\\d+ more findings in the JSON report\\._\n$"), markdown);
+        assertTrue(markdown.matches("(?s).*_\\d+ more findings in the full report\\._\n$"), markdown);
         assertFalse(new MarkdownRenderer().render(report(findings)).contains("more findings"));
     }
 }
