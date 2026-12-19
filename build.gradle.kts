@@ -5,7 +5,14 @@ plugins {
 }
 
 group = "bytesearch"
-version = providers.gradleProperty("version").getOrElse("0.2")
+version = providers.gradleProperty("version")
+    .orElse(
+        providers.exec {
+            commandLine("git", "rev-parse", "--short", "HEAD")
+            isIgnoreExitValue = true
+        }.standardOutput.asText.map { it.trim() }.filter { it.isNotEmpty() }
+    )
+    .getOrElse("dev")
 
 repositories {
     mavenCentral()
