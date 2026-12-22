@@ -496,7 +496,7 @@ The index file is the serialized index of a World (§A3.4): every classpath arti
 - Loading a whole index file must take well under the 2 minute CI budget (target: < 20 s on a GitHub runner).
 - Reading must reject a mismatched `formatVersion` with a clear error stating which tool version is needed (exit code 2).
 - Keep the reader/writer behind an interface so the format can change (or a SQLite export can be added for external tools) without touching analyses.
-- The `index` command always builds the file from scratch. `update-index` builds a new file from an existing one plus jars that replace some of its artifacts (incremental build, §A6.4). The output is written to a temporary file first, so a reader never sees a partial file and `--out` may name the file being replaced.
+- The `index` command always builds the file from scratch. `update-index` builds a new file from an existing one plus jars that replace some of its artifacts (incremental build, §A6.4). The output is written to a temporary file first, so a reader never sees a partial file and `--out` may name the file being replaced (`update-index` without `--out` replaces its `--index` file this way).
 
 ### A6.4 Commands
 ```
@@ -509,9 +509,11 @@ bytesearch index
   --info-out <file>             optional: writes the info JSON below
   --no-log                      don't print the progress (§A8)
 
-bytesearch update-index <index file> <jar|dir>...   incremental build (below): the jars replace index artifacts
+bytesearch update-index                     incremental build (below)
+  --index <file>                the index file to update
+  --new <jar|dir>...            the jars that replace index artifacts
   --metadata <file>             optional metadata file (§A3.2) for the jars
-  --out <file>                  the new index file (may name the input file)
+  --out <file>                  optional: the new index file; default: replace the --index file
   --info-out <file>             optional: writes the info JSON below
   --no-log                      don't print the progress (§A8)
 
@@ -528,12 +530,12 @@ bytesearch index-info <index file>   print header, artifacts, versions, sizes
 
 **Incremental builds** (`update-index`): writes a new index file made of the given index file's artifacts, with the given jars replacing some of its **classpath** artifacts. It's for updating a published index when one artifact has a new release, without the other jars or the platform classes.
 - **Only replacing:** each jar replaces the classpath artifacts with the same top-level name (nested jars included), at their place in the lookup order, by the same rule as `check-linkage --index --classpath` (§A4.1). Every other artifact is copied as it is, with the identity it was indexed with. A jar that matches no classpath artifact is an error (exit code 2, naming the jar and the name it got), and so are two jars with the same name: nothing is ever added, so a wrong or missing metadata name can't silently put a second copy on the classpath. Platform artifacts can't be replaced; that needs a full build.
-- **No `--classpath`, `--platform`, `--config` or `--index`:** giving any of them to `update-index` is a usage error (exit code 2). The message says that the jars are given as arguments after the index file, and that changing the platform classes or the reflection APIs needs a full build with `index`.
+- **No `--classpath`, `--platform` or `--config`:** giving any of them to `update-index` is a usage error (exit code 2). The message says that the jars are given with `--new`, and that changing the platform classes or the reflection APIs needs a full build with `index`.
 - **Names come from metadata:** a jar without a metadata entry is named after its file (§A3.2), which usually won't match the name stored in the index, so it would be refused. Workflows pass `--metadata`. Its entries apply to the jars only; entries whose `name` is an artifact kept from the index aren't reported as unmatched, so the metadata of the whole classpath can be passed with a single jar.
 - **Header:** `label`, `version` and `missing` come from `--metadata` when it has them (`missing` as a whole), otherwise from the index file. `toolVersion` and the creation time are the new ones.
 - **Reflection APIs:** the jars are parsed with the `reflectionApis` recorded in the index header, so every artifact has facts for the same APIs.
 - **Tool version:** an index file written by a different `toolVersion` is refused (exit code 2, naming both versions), even with the same `formatVersion`: what is extracted from jars can change between versions, and one file must not mix the two. Do a full build instead.
-- The result must be the same as a full build: `update-index index(A, B) B'` gives the same artifacts, header (except the creation time) and analysis results as `index(A, B')`.
+- The result must be the same as a full build: `update-index --index index(A, B) --new B'` gives the same artifacts, header (except the creation time) and analysis results as `index(A, B')`.
 
 ### A6.5 Tool/index version coupling
 A CI workflow that downloads a published index should run **the same tool version that built it** (`toolVersion` in the info JSON), unless it pins a version. If the tool can't read the index (format mismatch), it exits with code 2 and a clear message naming the required version, so workflows can report an infrastructure error rather than a PR failure.
@@ -604,7 +606,7 @@ This lists every member of the target artifact used by other artifacts (with cou
 2. **Self-consistency test:** `check-linkage` with `--old` == `--new` over a real classpath must yield zero ERRORs (document how to run it; not part of unit tests because it needs a real classpath).
 3. Golden-file tests for the markdown and JSON renderers.
 4. **Index round-trip:** for the fixture jars (and, manually, a real classpath), `check-linkage` must give identical findings whether the classpath comes from `--classpath` jars or from an index file built from those jars. Also test that an index file with a different `formatVersion` is rejected cleanly.
-5. **Incremental index builds** (§A6.4): for fixture jars, `update-index index(A, B) B'` (B' with the same metadata name as B) must equal `index(A, B')`: same index summary, and identical `check-linkage` findings from both files. Also test: a jar with nested jars replacing one with different nested jars, header `label`/`version`/`missing` taken from `--metadata` or kept from the index, no unmatched warnings for metadata entries of kept artifacts, the index's `reflectionApis` used for the new jars, and exit code 2 for: a jar matching no classpath artifact, a jar matching only a platform artifact, two jars with the same name, a different `toolVersion`, and each of `--classpath`, `--platform`, `--config` and `--index`.
+5. **Incremental index builds** (§A6.4): for fixture jars, `update-index --index index(A, B) --new B'` (B' with the same metadata name as B) must equal `index(A, B')`: same index summary, and identical `check-linkage` findings from both files. Also test: a jar with nested jars replacing one with different nested jars, header `label`/`version`/`missing` taken from `--metadata` or kept from the index, no unmatched warnings for metadata entries of kept artifacts, the index's `reflectionApis` used for the new jars, and exit code 2 for: a jar matching no classpath artifact, a jar matching only a platform artifact, two jars with the same name, a different `toolVersion`, and each of `--classpath`, `--platform` and `--config`. Without `--out`, the `--index` file is replaced.
 
 ---
 
@@ -744,7 +746,7 @@ Applying overrides (both modes):
 
 12. For each override, get its release (`GET repos/GTNewHorizons/<mod>/releases/tags/<tag>`) and pick the main jar with DreamAssemblerXXL's rules (`get_asset` in `daxxl/models/gtnh_version.py`: skip `version.json`, `*.zip`, and jars ending in `dev`, `sources`, `api`, `api2`, `javadoc`, `processor` or `forgePatches`; for tags ending in `-dev`, drop the first `-dev` from asset names before checking). Download it.
 13. `python3 make-metadata.py --from base.metadata.json --override <mod>=<tag>:<file> ... --out gtnh.metadata.json` (§B3).
-14. **Incremental build** (§A6.4): `java -jar bytesearch.jar update-index base.bsindex <the override jars> --metadata gtnh.metadata.json --out gtnh.bsindex`. Each jar replaces the artifact with its mod name; the platform classes, the other mods and the reflection APIs come from the base index. A jar the index has no artifact for fails the run (it can't happen after step 10's check, so it means the metadata is wrong).
+14. **Incremental build** (§A6.4): `java -jar bytesearch.jar update-index --index base.bsindex --new <the override jars> --metadata gtnh.metadata.json --out gtnh.bsindex`. Each jar replaces the artifact with its mod name; the platform classes, the other mods and the reflection APIs come from the base index. A jar the index has no artifact for fails the run (it can't happen after step 10's check, so it means the metadata is wrong).
 
 Publish (both modes):
 

@@ -40,6 +40,16 @@ public final class MetadataLoader {
      * @param artifacts every artifact, nested ones included
      */
     public static void apply(MetadataFile metadata, List<Artifact> artifacts, Diagnostics diagnostics) {
+        warnUnmatched(apply(metadata, artifacts), diagnostics);
+    }
+
+    /**
+     * Gives artifacts the identity of the entry with the same file name.
+     *
+     * @param artifacts every artifact, nested ones included
+     * @return the entries that match no artifact
+     */
+    public static List<MetadataFile.Entry> apply(MetadataFile metadata, List<Artifact> artifacts) {
         final Map<String, MetadataFile.Entry> byFile = new HashMap<>();
         for (final MetadataFile.Entry entry : metadata.artifacts()) {
             if (entry.file() != null) {
@@ -54,10 +64,14 @@ public final class MetadataLoader {
                 matched.add(entry.file());
             }
         }
-        for (final MetadataFile.Entry entry : metadata.artifacts()) {
-            if (entry.file() != null && !matched.contains(entry.file())) {
-                diagnostics.warn("Metadata entry for " + entry.file() + " (" + entry.name() + ") matches no jar");
-            }
+        return metadata.artifacts().stream()
+                .filter(entry -> entry.file() != null && !matched.contains(entry.file()))
+                .toList();
+    }
+
+    public static void warnUnmatched(List<MetadataFile.Entry> unmatched, Diagnostics diagnostics) {
+        for (final MetadataFile.Entry entry : unmatched) {
+            diagnostics.warn("Metadata entry for " + entry.file() + " (" + entry.name() + ") matches no jar");
         }
     }
 }

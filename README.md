@@ -3,7 +3,7 @@
 ByteSearch is a static bytecode analysis CLI tool for the JVM. It loads a set of jars into one in-memory index and runs
 analyses on it. See [SPEC.md](SPEC.md) for the full specification.
 
-Status: milestone M5. `check-linkage` reports what a change to one artifact breaks in the others:
+Status: milestone M7. `check-linkage` reports what a change to one artifact breaks in the others:
 - references (calls, field accesses, type uses, method handles, invokedynamic and ConstantDynamic),
 - class hierarchies (final classes and methods, new abstract methods, overrides that stopped overriding),
 - references from the changed artifact into older versions of its dependencies (outgoing check),
@@ -13,7 +13,8 @@ Status: milestone M5. `check-linkage` reports what a change to one artifact brea
 
 It can also check a whole classpath (`--all`). Reports come as text, markdown or JSON, and a config file can ignore
 findings or change their severity. A classpath can be indexed once into an index file, so CI runs read one file
-instead of hundreds of jars. `search` comes in a later milestone.
+instead of hundreds of jars, and an index file can be updated with new releases of some of its artifacts without
+rebuilding it. `search` comes in a later milestone.
 
 ## Contents
 
@@ -24,7 +25,8 @@ instead of hundreds of jars. `search` comes in a later milestone.
     - [2.1.2. Config file](#212-config-file)
     - [2.1.3. Self-consistency check](#213-self-consistency-check)
   - [2.2. Command: `index`](#22-command-index)
-  - [2.3. Command: `index-info`](#23-command-index-info)
+  - [2.3. Command: `update-index`](#23-command-update-index)
+  - [2.4. Command: `index-info`](#24-command-index-info)
 - [3. Finding codes](#3-finding-codes)
   - [3.1. References](#31-references)
   - [3.2. Class hierarchies](#32-class-hierarchies)
@@ -40,7 +42,8 @@ instead of hundreds of jars. `search` comes in a later milestone.
 |---|---|
 | [`check-linkage`](#21-command-check-linkage) | Reports references from other artifacts that a change to one artifact newly breaks, or with `--all`, everything already broken on a classpath. |
 | [`index`](#22-command-index) | Indexes a classpath and platform classes into one `.bsindex` file for `check-linkage --index`. |
-| [`index-info`](#23-command-index-info) | Prints an index file's header and artifacts, with versions and sizes. |
+| [`update-index`](#23-command-update-index) | Writes a new index file from an index file and jars that replace some of its classpath artifacts. |
+| [`index-info`](#24-command-index-info) | Prints an index file's header and artifacts, with versions and sizes. |
 
 Commands are run as `java -jar bytesearch-<version>-all.jar <command> [options]`. Every command also takes
 `-h`/`--help` and `-V`/`--version`.
@@ -243,7 +246,42 @@ java -jar bytesearch-<version>-all.jar check-linkage --index deps.bsindex --new 
 Measured on 248 jars from a Gradle cache (1.3 GB, 328,802 classes): the index is 135.5 MB and takes 6 s to build, and
 loading it takes 0.9 s instead of 3.6 s for parsing the jars.
 
-### 2.3. Command: `index-info`
+### 2.3. Command: `update-index`
+
+When one artifact of an indexed classpath has a new release, the index file can be updated with just that jar,
+without the other jars or the platform classes:
+
+```
+java -jar bytesearch-<version>-all.jar update-index --index deps.bsindex --new path/to/new-release.jar \
+  [--metadata metadata.json] [--out new.bsindex] [--info-out deps.json]
+```
+
+```
+--index <file>                the index file to update; required
+--new <jar|dir>...            jars that replace the classpath artifacts with the same name; required
+--metadata <file>             metadata file for the jars
+--out <file>                  the index file to write; default: replace the --index file
+--info-out <file>             also write the new index file's info JSON
+--no-log                      don't print the progress (replaced artifacts, timings, index file summary)
+```
+
+- Each jar replaces the classpath artifacts with the same name (and the jars nested in them), in their place in the
+  lookup order. Every other artifact is copied as it was indexed. The result is the same as building the index from
+  scratch with the new jar.
+- Nothing is ever added: a jar whose name matches no classpath artifact, a jar named like a platform artifact, and two
+  jars with the same name exit with code 2. A jar without a metadata entry is named after its file, which usually isn't
+  the name in the index, so pass `--metadata`. Its entries for artifacts kept from the index are not reported as
+  unmatched, so the metadata file of the whole classpath can be passed with a single jar.
+- The classpath label, version and missing artifacts come from `--metadata` when it has them, otherwise from the index
+  file.
+- The jars are parsed with the `reflectionApis` the index was built with.
+- The new file is written to a temporary file first and then moved into place, so without `--out` the `--index` file
+  is replaced atomically.
+- Only index files written by the same ByteSearch version can be updated; others exit with code 2. `--classpath`,
+  `--platform` and `--config` exit with code 2 too: changing the platform classes or the reflection APIs needs a full
+  build with `index`.
+
+### 2.4. Command: `index-info`
 
 ```
 java -jar bytesearch-<version>-all.jar index-info deps.bsindex [--json]

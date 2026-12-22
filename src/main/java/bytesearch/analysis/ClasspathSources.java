@@ -6,6 +6,7 @@ import bytesearch.core.load.JarInputs;
 import bytesearch.core.load.ReflectionApi;
 import bytesearch.core.load.UsageException;
 import bytesearch.core.model.Artifact;
+import bytesearch.index.ArtifactReplacement;
 import bytesearch.index.IndexData;
 import bytesearch.index.IndexEntry;
 import bytesearch.index.IndexFormat;
@@ -18,9 +19,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonParser;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -61,13 +59,14 @@ final class ClasspathSources {
         if (summary == null) {
             return new Loaded(classpathJars, platformJars, null, null, classpathJars, platformJars);
         }
-        final Set<String> classpathNames = names(classpathJars);
-        final Set<String> platformNames = names(platformJars);
+        final Set<String> classpathNames = ArtifactReplacement.names(classpathJars);
+        final Set<String> platformNames = ArtifactReplacement.names(platformJars);
         final IndexData data = format.read(indexFile, entry -> !(entry.role() == IndexEntry.Role.PLATFORM
                 ? platformNames : classpathNames).contains(entry.name()));
-        return new Loaded(merge(summary.entries(), IndexEntry.Role.CLASSPATH, data.classpath(), classpathJars),
-                merge(summary.entries(), IndexEntry.Role.PLATFORM, data.platform(), platformJars), data.header(),
-                summary, classpathJars, platformJars);
+        return new Loaded(
+                ArtifactReplacement.merge(summary.entries(), IndexEntry.Role.CLASSPATH, data.classpath(), classpathJars),
+                ArtifactReplacement.merge(summary.entries(), IndexEntry.Role.PLATFORM, data.platform(), platformJars),
+                data.header(), summary, classpathJars, platformJars);
     }
 
     /** Facts are extracted when indexing, so an API the index file wasn't built with has none in it. */
@@ -86,39 +85,5 @@ final class ClasspathSources {
             throw new UsageException("Index file " + indexFile + " was built without the reflectionApis "
                     + String.join(", ", missing) + ": rebuild it with the same --config files (index --config ...)");
         }
-    }
-
-    private static List<Artifact> merge(List<IndexEntry> entries, IndexEntry.Role role, List<Artifact> indexed,
-                                        List<Artifact> jars) {
-        final Set<String> jarNames = names(jars);
-        final List<Artifact> result = new ArrayList<>();
-        final Set<Artifact> placed = new LinkedHashSet<>();
-        final Iterator<Artifact> fromIndex = indexed.iterator();
-        for (final IndexEntry entry : entries) {
-            if (!entry.topLevel() || entry.role() != role) {
-                continue;
-            }
-            if (!jarNames.contains(entry.name())) {
-                result.add(fromIndex.next());
-                continue;
-            }
-            for (final Artifact jar : jars) {
-                if (jar.getName().equals(entry.name()) && placed.add(jar)) {
-                    result.add(jar);
-                }
-            }
-        }
-        for (final Artifact jar : jars) {
-            if (!placed.contains(jar)) {
-                result.add(jar);
-            }
-        }
-        return result;
-    }
-
-    private static Set<String> names(List<Artifact> tops) {
-        final Set<String> names = new LinkedHashSet<>();
-        tops.forEach(top -> names.add(top.getName()));
-        return names;
     }
 }

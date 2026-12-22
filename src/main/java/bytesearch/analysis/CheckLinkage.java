@@ -186,7 +186,7 @@ public final class CheckLinkage {
         if (index != null) {
             allMissing.addAll(index.missing());
         }
-        allMissing.addAll(metadata.missing());
+        allMissing.addAll(metadata.missingOrEmpty());
         final List<Report.MissingArtifact> missing = allMissing.stream()
                 .map(m -> new Report.MissingArtifact(m.name(), m.version(), m.reason()))
                 .distinct()

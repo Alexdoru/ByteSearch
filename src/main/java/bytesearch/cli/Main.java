@@ -9,7 +9,8 @@ import java.io.PrintWriter;
 
 @Command(name = "bytesearch", mixinStandardHelpOptions = true, versionProvider = Main.VersionProvider.class,
         description = "Static bytecode analysis for the JVM.",
-        subcommands = {CheckLinkageCommand.class, IndexCommand.class, IndexInfoCommand.class})
+        subcommands = {CheckLinkageCommand.class, IndexCommand.class, UpdateIndexCommand.class,
+                IndexInfoCommand.class})
 public final class Main implements Runnable {
 
     public static final int EXIT_OK = 0;

@@ -84,17 +84,22 @@ public final class IndexBuilder {
         phase = System.nanoTime();
         final IndexHeader header = new IndexHeader(format.formatVersion(), ToolInfo.version(),
                 Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(), metadata.label(), metadata.version(),
-                metadata.missing(), reflectionApis);
+                metadata.missingOrEmpty(), reflectionApis);
         format.write(new IndexData(header, classpath, platform), options.out());
         timings.put("write", millisSince(phase));
+        return finish(options.out(), options.infoOut(), start, timings, diagnostics, progress, log);
+    }
 
-        final IndexSummary summary = format.summary(options.out());
-        final IndexInfo info = IndexInfo.of(options.out(), summary);
-        if (options.infoOut() != null) {
-            write(options.infoOut(), info.toJson());
+    /** Writes the info JSON and prints the written file's summary, the timings and the warnings. */
+    static Result finish(Path out, Path infoOut, long start, Map<String, Long> timings, Diagnostics diagnostics,
+                         PrintWriter progress, PrintWriter log) {
+        final IndexSummary summary = IndexFormat.current().summary(out);
+        final IndexInfo info = IndexInfo.of(out, summary);
+        if (infoOut != null) {
+            write(infoOut, info.toJson());
         }
         timings.put("total", millisSince(start));
-        IndexSummaryPrinter.print(progress, options.out(), summary);
+        IndexSummaryPrinter.print(progress, out, summary);
         timings.forEach((name, ms) -> progress.println("[timing] " + name + ": " + ms + " ms"));
         progress.flush();
         for (final String warning : diagnostics.warnings()) {
@@ -116,7 +121,7 @@ public final class IndexBuilder {
         }
     }
 
-    private static long millisSince(long nanos) {
+    static long millisSince(long nanos) {
         return (System.nanoTime() - nanos) / 1_000_000;
     }
 }

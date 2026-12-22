@@ -131,7 +131,7 @@ final class BinaryIndexFormat implements IndexFormat {
                         writeFully(channel, section);
                     }
                 }
-                Files.move(temp, absolute, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(temp, absolute, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } finally {
                 Files.deleteIfExists(temp);
             }
