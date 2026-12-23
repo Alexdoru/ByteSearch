@@ -2,19 +2,13 @@
 
 ByteSearch is a static bytecode analysis tool for the JVM. It loads a set of jars (a **classpath**) into one in-memory index of classes, members, references and (optionally) Mixin metadata, and runs analyses on that index.
 
-It's built for ecosystems where many independently released **artifacts** (jars) run together and call into each other without stable APIs: plugin systems, modpacks, large multi-repo applications. Nothing in the tool is specific to one ecosystem. Its first user is the GT New Horizons Minecraft modpack, whose integration is described separately in **Part B**.
+It's built for ecosystems where many independently released **artifacts** (jars) run together and call into each other without stable APIs: plugin systems, modpacks, large multi-repo applications. Nothing in the tool is specific to one ecosystem.
 
-The first and most important analysis is **`check-linkage`**: a CI gate that tells a pull request author, *before merge*, that their change to artifact X breaks artifact Y at runtime (`NoSuchMethodError`, `NoSuchFieldError`, `NoClassDefFoundError`, `IncompatibleClassChangeError`, `IllegalAccessError`, `AbstractMethodError`, Mixin apply failures, …).
+The main analysis is **`check-linkage`**: a CI gate that tells a pull request author, *before merge*, that their change to artifact X breaks artifact Y at runtime (`NoSuchMethodError`, `NoSuchFieldError`, `NoClassDefFoundError`, `IncompatibleClassChangeError`, `IllegalAccessError`, `AbstractMethodError`, Mixin apply failures, …).
 
-The second is **`search`**: ad-hoc queries over the whole classpath's bytecode ("who calls this method?", "who mixes into this class?", "which artifacts subclass this?"). The architecture must make it easy to add more analyses and queries later.
-
-This document has two parts:
-- **Part A — ByteSearch:** the generic tool. Must not contain anything specific to Minecraft or GTNH.
-- **Part B — GTNH integration:** how GT New Horizons uses the tool: background, Minecraft-specific inputs, scripts and CI workflows. Everything ecosystem-specific lives here, and in the `GTNewHorizons/ByteSearch-Index` repository (index builds), the mod repositories' `.github/workflows/` (PR workflow) and `integrations/gtnh/` (GTNH README).
+The architecture must make it easy to add more analyses later.
 
 ---
-
-# Part A — ByteSearch
 
 ## A1. Goals and non-goals
 
@@ -25,7 +19,7 @@ This document has two parts:
 4. Also check the reverse direction: references **from** the changed artifact **into** other artifacts that don't resolve against the versions actually on the classpath.
 5. Produce reports that are readable in a PR comment and machine-readable (JSON).
 6. Run in CI in **under ~2 minutes** and under **~4 GB heap** for a classpath of ~250 jars.
-7. Provide a general **index + query** foundation so new searches/analyses can be added cheaply.
+7. Provide a general **index** foundation so new analyses can be added cheaply.
 8. Let a classpath be indexed **once** into an **index file** that many CI runs reuse, instead of every run reading every jar (§A6).
 9. **The tool never accesses the network.** Every input is a path to local files or directories. Downloading is the job of whatever runs the tool (CI workflows, or the user).
 10. **Ecosystem-agnostic.** No built-in knowledge of any framework, game or file format beyond the JVM, jars, and one optional built-in: Mixin support (§A4.5). Ecosystem specifics come in through inputs: platform classes, the metadata file (§A3.2), and the config file (§A4.10).
@@ -55,8 +49,7 @@ bytesearch/
   core/        jar loading, class model, artifacts, JVM resolution engine
   metadata/    metadata file (§A3.2) parsing
   mixin/       mixin metadata extraction + selector/target matching
-  analysis/    check-linkage, usages, future analyses
-  search/      query parsing + query implementations
+  analysis/    check-linkage, future analyses
   index/       index file reader/writer (§A6)
   report/      Finding model, text / markdown / json renderers
   cli/         picocli commands
@@ -67,7 +60,6 @@ A single Gradle project with packages is fine; split into subprojects only if it
 ```
 src/...                     the tool
 examples/github-actions/    a generic example workflow (§A10)
-integrations/gtnh/          GTNH documentation (Part B); its scripts and workflows live in ByteSearch-Index, GTNH-Actions-Workflows, DreamAssemblerXXL and the mod repositories
 ```
 
 ---
@@ -91,28 +83,28 @@ Each loaded jar is an **Artifact** with:
 - `version`, `sourceUrlTemplate`, `attributes`: from the metadata file, empty otherwise.
 - `path`, `sha256`, origin (outer/nested jar).
 
-The **metadata file** (`--metadata <file>`, optional) is a ByteSearch-defined JSON format that attaches identity to jars. Ecosystems generate it from their own manifests with a small script (Part B does this for GTNH):
+The **metadata file** (`--metadata <file>`, optional) is a ByteSearch-defined JSON format that attaches identity to jars. Ecosystems generate it from their own manifests with a small script:
 ```json
 {
-  "label": "GTNH daily",
-  "version": "2.10.0-nightly-2026-12-11",
+  "label": "My platform",
+  "version": "2.10.0",
   "artifacts": [
     {
-      "file": "gregtech-5.09.55.72.jar",
-      "name": "GT5-Unofficial",
-      "version": "5.09.55.72",
-      "sourceUrlTemplate": "https://github.com/GTNewHorizons/GT5-Unofficial/blob/5.09.55.72/src/main/java/{path}#L{line}",
+      "file": "my-plugin-1.4.2.jar",
+      "name": "MyPlugin",
+      "version": "1.4.2",
+      "sourceUrlTemplate": "https://github.com/example/my-plugin/blob/1.4.2/src/main/java/{path}#L{line}",
       "attributes": { "side": "BOTH" }
     }
   ],
   "missing": [
-    { "name": "SomePrivateMod", "version": "1.0.0", "reason": "private repository" }
+    { "name": "SomePrivatePlugin", "version": "1.0.0", "reason": "private repository" }
   ]
 }
 ```
 - Jars are matched to entries by **file name**. Jars without an entry get default identity. Entries without a jar are reported as unmatched (warning), except, for `update-index` (§A6.4), entries whose `name` is an artifact kept from the index file.
 - `label`/`version` describe the classpath as a whole and appear in report headers.
-- `sourceUrlTemplate` placeholders: `{path}` (package path + source file name, e.g. `gregtech/api/Foo.java`), `{line}`, `{class}` (internal name). With no template, reports show no link.
+- `sourceUrlTemplate` placeholders: `{path}` (package path + source file name, e.g. `com/example/api/Foo.java`), `{line}`, `{class}` (internal name). With no template, reports show no link.
 - `attributes` is free-form string key/values. The tool only carries them into reports and JSON output; it never interprets them.
 - `missing` lists artifacts that belong to the classpath but couldn't be provided, so reports can say what wasn't checked.
 
@@ -130,7 +122,7 @@ Reference   kind, owner, name, desc, opcode, fromClass, fromMethod (name+desc), 
                          catch type, superclass, interface),
                    METHOD_HANDLE (method handles: from invokedynamic / ConstantDynamic, and
                                   ldc Handle; see §A3.3.1),
-                   STRING_CONSTANT (ldc String; for search),
+                   STRING_CONSTANT (ldc String),
                    REFLECTION (a reflective lookup with constant arguments, §A4.6: lookup kind,
                                class, member names, API and member descriptor)
             every reference also records `via`: DIRECT | INVOKEDYNAMIC | CONSTANT_DYNAMIC | LDC,
@@ -152,11 +144,11 @@ Lambdas, method references (`Foo::bar`, `Foo::new`), records, string concatenati
    The check: the generated class implements one method named like the call site for the SAM descriptor and each bridge descriptor. It's a mismatch if the SAM no longer resolves as an interface method, or if the functional interface or a marker interface has an abstract method (after default methods and public `Object` methods are taken into account) that isn't one of those.
 5. **Runtime error reported:** a broken reference inside a call site fails when that call site is first executed, as `BootstrapMethodError` wrapping the underlying error. Set `expectedRuntimeError` accordingly (e.g. `java.lang.BootstrapMethodError: java.lang.NoSuchMethodError`), and say "via lambda / method reference" or "via invokedynamic bootstrap" in the message so authors can find the code.
 
-These references are stored in the index file like any other (§A6.2), and `search --refs-to` returns them, marked with how they were reached.
-Descriptor-only type mentions (parameter/return types) are **not** linkage-relevant on their own. Record them for `search`, but don't report them in `check-linkage` (the JVM resolves them lazily).
+These references are stored in the index file like any other (§A6.2), marked with how they were reached.
+Descriptor-only type mentions (parameter/return types) are **not** linkage-relevant on their own. Record them, but don't report them in `check-linkage` (the JVM resolves them lazily).
 
 ### A3.4 Worlds
-A **World** is an ordered set of artifacts used for resolution: `platform` + `jdk` + the classpath. Class lookup by internal name returns the first definition in deterministic order. Duplicate definitions across artifacts must be recorded (exposed by `search --duplicates`). In `check-linkage`, a class defined in the target artifact wins over copies elsewhere. Exception: `java/**` classes always come from the JDK (the JVM refuses to define them in any other loader).
+A **World** is an ordered set of artifacts used for resolution: `platform` + `jdk` + the classpath. Class lookup by internal name returns the first definition in deterministic order. Duplicate definitions across artifacts must be recorded (exposed by `--show-duplicate`). In `check-linkage`, a class defined in the target artifact wins over copies elsewhere. Exception: `java/**` classes always come from the JDK (the JVM refuses to define them in any other loader).
 
 Indexing must be done **once per jar** and shared between the "old" and "new" worlds (they differ only in the target artifacts). Parallelize jar parsing.
 
@@ -296,7 +288,7 @@ Code that couples to other artifacts through reflection breaks just as hard, onl
 
 A call whose class or names aren't constant gives no fact; non-constant types only leave the descriptor out. Only methods that call a reflection API are analysed, so this costs little. Facts are extracted when jars are read: for an index file, by the `index` command (§A6.2).
 
-The **built-in list contains only JDK APIs**: `Class.forName`, `Class.getField/getDeclaredField/getMethod/getDeclaredMethod/getConstructor/getDeclaredConstructor`, and `MethodHandles.Lookup.findVirtual/findStatic/findSpecial/findGetter/findSetter/findStaticGetter/findStaticSetter/findConstructor`. Ecosystems add their own helper APIs in the config file (`reflectionApis`, §A4.10), e.g. Part B adds the Forge reflection helpers.
+The **built-in list contains only JDK APIs**: `Class.forName`, `Class.getField/getDeclaredField/getMethod/getDeclaredMethod/getConstructor/getDeclaredConstructor`, and `MethodHandles.Lookup.findVirtual/findStatic/findSpecial/findGetter/findSetter/findStaticGetter/findStaticSetter/findConstructor`. Ecosystems add their own helper APIs in the config file (`reflectionApis`, §A4.10).
 
 **Matching.** A lookup finds:
 
@@ -374,7 +366,7 @@ Group in reports: the `text` and `markdown` renderers show one entry per problem
 - `json`: the full finding list plus run metadata (tool version, inputs with sha256, classpath label/version, timings, counts, pre-existing count), with each artifact's `attributes`.
 
 ### A4.10 Config file (`bytesearch.json`)
-Optional, passed with `--config` (CI integrations decide where it lives, e.g. the PR repository root):
+Optional, passed with `--config` :
 ```json
 {
   "ignore": [
@@ -474,7 +466,6 @@ Reading a few hundred jars (several hundred MB) in every CI run is slow and wast
 Other benefits:
 - Platform classes are indexed once into the file, so every CI run gets them for free (§A4.7).
 - The file contains the indexed version of every artifact, so "baseline = indexed version" needs no extra input.
-- `search`/`usages` work from the index file too, so anyone can run classpath-wide searches locally in seconds from one file.
 
 ### A6.2 Contents
 The index file is the serialized index of a World (§A3.4): every classpath artifact plus platform artifacts. It must hold **everything any analysis needs from classpath/consumer artifacts**, and nothing that's only needed from the target's old/new jars (those are always parsed from jars):
@@ -486,12 +477,12 @@ The index file is the serialized index of a World (§A3.4): every classpath arti
 - **Annotation data, Mixin data and reflection facts are always stored**, even though their checks are opt-in, so `--annotations`/`--mixins`/`--reflection` work against any index file.
 - **Mixin refmap mappings** per artifact (§A5): mixin class → annotation string → remapped string.
 - **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. They're stored as REFLECTION references of their methods (§A3.3). The header records the `reflectionApis` the index was built with: `check-linkage --reflection --index` with a config whose `reflectionApis` the index doesn't have fails with exit code 2 and says to rebuild the index with that config, since the facts for those APIs aren't in it.
-- **String constants** per artifact, deduplicated, with locations (for `search --strings` and §A4.6). They're stored as the STRING_CONSTANT references of each method (so with class, method and line), and each string is stored once per artifact in its string pool.
+- **String constants** per artifact, deduplicated, with locations. They're stored as the STRING_CONSTANT references of each method (so with class, method and line), and each string is stored once per artifact in its string pool.
 
 ### A6.3 Format
 - Compact binary format organized as **one section per artifact**, plus the header and an artifact table of contents (offsets) so an artifact can be loaded or skipped individually. Each section has its own string pool (rather than one per file), so sections are self-contained; strings are interned across artifacts when loaded.
-- Compressed with a pure-Java codec (gzip/Deflater by default; no native libraries). The header with the table of contents and each section are deflated separately, so skipping an artifact doesn't mean inflating it. Report the size; budget is roughly **< 150 MB compressed** for ~250 jars, to be measured in M3 and revisited if exceeded.
-  - Measured in M3 on 248 jars from a Gradle cache (1.3 GB, 265 artifacts with nested jars, 328,802 classes): 135.5 MB, built in 6 s, loaded in 0.9 s (parsing the jars: 3.6 s).
+- Compressed with a pure-Java codec (gzip/Deflater by default; no native libraries). The header with the table of contents and each section are deflated separately, so skipping an artifact doesn't mean inflating it. Report the size; budget is roughly **< 150 MB compressed** for ~250 jars.
+  - Measured on 248 jars from a Gradle cache (1.3 GB, 265 artifacts with nested jars, 328,802 classes): 135.5 MB, built in 6 s, loaded in 0.9 s (parsing the jars: 3.6 s).
 - The file starts with a magic number, `formatVersion` and `toolVersion`; every future format must keep that prefix, so any tool version can say which version a file needs.
 - Loading a whole index file must take well under the 2 minute CI budget (target: < 20 s on a GitHub runner).
 - Reading must reject a mismatched `formatVersion` with a clear error stating which tool version is needed (exit code 2).
@@ -523,8 +514,8 @@ bytesearch index-info <index file>   print header, artifacts, versions, sizes
 **Info JSON** (`--info-out`), for CI workflows that publish and consume index files:
 ```json
 { "formatVersion": 1, "toolVersion": "0.3.0", "sha256": "<of the .bsindex file>",
-  "label": "GTNH daily", "version": "2.10.0-nightly-2026-12-11",
-  "created": "...", "artifacts": 248, "missing": ["SomePrivateMod"] }
+  "label": "My platform", "version": "2.10.0",
+  "created": "...", "artifacts": 248, "missing": ["SomePrivatePlugin"] }
 ```
 `artifacts` counts every artifact in the index: classpath and platform, nested jars included. Publishing steps may add fields (such as download URLs) before uploading it; the tool never reads URLs.
 
@@ -542,30 +533,8 @@ A CI workflow that downloads a published index should run **the same tool versio
 
 ---
 
-## A7. Commands: `search` and `usages`
-Queries over the index of one World (`--index`, or `--classpath` + optional `--platform`/`--metadata`). Output in `text` (default), `json` or `markdown`, grouped by artifact.
-```
-bytesearch search (--index <file> | --classpath <jar|dir>...) <query options>
-  --refs-to <pattern>        all references (calls, field accesses, type uses, method handles,
-                             mixin @At targets) to matching classes/members
-  --mixins-into <pattern>    mixin classes targeting matching classes, with each injector and
-                             what it targets
-  --subclasses-of <class>    direct and transitive subclasses / implementors
-  --overrides <pattern>      methods overriding a matching method
-  --defines <pattern>        where a class/member is defined (shows duplicates across artifacts)
-  --duplicates               classes defined in more than one artifact
-  --strings <regex>          string constants matching regex, with location
-  --artifact <name>...       restrict the *searched* (consumer) side to these artifacts
-```
-**Pattern syntax** (shared by search and the config file): `owner` or `owner#member` or `owner#member(desc)`. The owner is an internal or dotted class name, and `*` (within a segment) and `**` (across packages) are allowed. Example: `com/example/util/Helpers#get*`, `com.example.api.**`.
-
-Also add:
-```
-bytesearch usages --target <jar> (--index <file> | --classpath <jar|dir>...)
-```
-This lists every member of the target artifact used by other artifacts (with counts and the using artifacts), plus mixins into it. It's the target artifact's de-facto API surface and is useful for maintainers before a refactor. It should reuse the same index and query machinery.
-
-**Extensibility requirement:** queries and analyses are implemented against small interfaces (e.g. `Query { Stream<Result> run(Index) }`, `Analysis { List<Finding> run(Context) }`), registered in one place, with shared pattern parsing and rendering, so adding a new search is a single class plus a CLI option. Document how to add one in `CONTRIBUTING.md`.
+## A7. Pattern syntax
+Used by the config file (§A4.10): `owner` or `owner#member` or `owner#member(desc)`. The owner is an internal or dotted class name, and `*` (within a segment) and `**` (across packages) are allowed. Example: `com/example/util/Helpers#get*`, `com.example.api.**`.
 
 ---
 
@@ -622,228 +591,4 @@ and write `report.md` to the job summary. All downloading is done by workflow st
 ```
 java -jar bytesearch.jar check-linkage --classpath path/to/other/jars --new build/libs/my-artifact.jar
 java -jar bytesearch.jar check-linkage --index downloaded.bsindex --new build/libs/my-artifact.jar
-java -jar bytesearch.jar search --classpath path/to/jars --refs-to 'com/example/Foo#*'
 ```
-
----
-
-# Part B — GTNH integration
-
-The index builds (§B2–§B5) live in a dedicated repository, **`GTNewHorizons/ByteSearch-Index`**: its workflow, scripts, config and platform build, with a `README.md` documenting them. Two existing workflows start its builds: DreamAssemblerXXL's `daily-modpack-build.yml` and the shared `GTNH-Actions-Workflows/.github/workflows/release-tags.yml` (one step each, §B5). The PR workflow (§B6) lives in each mod repository's `.github/workflows/`. Nothing here may require changes to the tool's code; if it seems to, the tool is missing a generic feature, and that goes in Part A.
-
-## B1. Background
-- GT New Horizons (GTNH) is a Minecraft **1.7.10 / Forge** modpack with ~250 mods (the artifacts), most maintained under the `GTNewHorizons` GitHub org, each in its own repository with its own release cycle.
-- Many mods call into other mods directly (not through a public API), extend their classes, or patch them with **Mixins** (UniMixins / SpongePowered Mixin, plus MixinExtras). When a maintainer renames, removes or changes the signature of a member, another mod can crash at runtime. Nothing catches this at compile time, because each mod is built against whatever version of its dependency is declared in its own `dependencies.gradle`.
-- Mod bytecode is mostly Java 8 (some mods use Jabel, a few may emit newer class file versions). Release jars are **reobfuscated**: references to Minecraft members use SRG names (`func_12345_a`, `field_12345_b`); Minecraft class names are MCP names (`net/minecraft/tileentity/TileEntity`). Mod classes and mod members are **not** obfuscated, so mod-to-mod references use plain names.
-- The pack's contents are defined in the `GTNewHorizons/DreamAssemblerXXL` repository:
-  - `releases/manifests/daily.json`:
-    ```json
-    {
-      "version": "daily",
-      "config": "2.10.0-nightly-2026-12-11",
-      "last_updated": "2026-12-11T13:57:38+00:00",
-      "github_mods":   { "GT5-Unofficial": { "version": "5.09.55.72", "side": "BOTH" }, ... },
-      "external_mods": { "UniMixins":      { "version": "0.3.1",      "side": "BOTH" }, ... }
-    }
-    ```
-  - `gtnh-assets.json`: `mods[]` entries with `name`, `side`, `source` (absent/`github` vs `curse`/other), `repo_url`, `private`, and `versions[]` entries with `version_tag`, `filename`, `browser_download_url`, `download_url`.
-- GTNH builds the pack **daily** with the DreamAssemblerXXL workflow `daily-modpack-build.yml` (details in §B5). It takes the newest release tag of every mod (`generate_daily --update-available`, skipping tags ending in `-pre`). Only daily builds are used by ByteSearch; experimental builds are not checked.
-- Every mod repo releases through the shared reusable workflow `GTNewHorizons/GTNH-Actions-Workflows/.github/workflows/release-tags.yml`, called on tag pushes with `secrets: inherit`. It builds the mod, creates a GitHub release for the tag with the jars from `build/libs/` attached ("Release under current tag" step), then publishes to Maven. A mod can only compile against another mod's new version once that version is on Maven, so its GitHub release already exists by then.
-- Every GTNH mod repo uses the shared reusable workflow `GTNewHorizons/GTNH-Actions-Workflows/.github/workflows/build-and-test.yml` (workflow name **"Build and test"**). On PRs it uploads `build/libs/` as an artifact named `${{ github.repository_id }}-build-libs`. The same repo has `latest-daily-integration-test.yml`, a `workflow_run`-triggered follow-up that downloads that artifact and posts a commit status. The PR workflow below follows the same pattern.
-
-## B2. Platform classes (Minecraft + Forge)
-GTNH's platform classes are Minecraft 1.7.10 + Forge, **in the same naming as release jars** (MCP class names, SRG member names), passed to `index --platform`.
-
-No published jar has them: the Forge universal jar holds its changes to Minecraft only as binary patches against the notch-named vanilla jars (and its own classes reference Minecraft by notch names), RetroFuturaGradle's `srg_merged_minecraft.jar` is unpatched and its `recompiled_minecraft` jar is MCP-named. ByteSearch-Index's `platform/` is a small RetroFuturaGradle project that rebuilds them as Forge does at runtime: apply the universal jar's client and server binary patches to the vanilla jars, add the universal jar's classes, merge both sides, remap notch → SRG with Forge's own access transformers. Its output (plus Minecraft's and Forge's libraries) is kept in ByteSearch-Index's Actions cache (keyed on a hash of `platform/`) and never published. Details in ByteSearch-Index's `README.md`.
-
-## B3. Metadata generator
-ByteSearch-Index `make-metadata.py`: a dependency-free Python 3 script that reads **local copies** of a manifest (`daily.json`) and `gtnh-assets.json` and writes a ByteSearch metadata file (§A3.2):
-- `label`: `"GTNH <manifest version>"` (e.g. `GTNH daily`), plus ` #<run number>` when `--run-number` is given; `version`: the manifest's `config`.
-- `--side <pack side>` (e.g. `CLIENT_JAVA9`) keeps only the manifest entries that pack variant contains (same rules as the assembler's `Side.valid_mod_sides`), so mods that aren't in the indexed zip aren't reported as unmatched.
-- For each manifest entry (`github_mods` + `external_mods`): find the assets mod by `name` and the version by `version_tag == version`, and emit `{ file: <version filename>, name, version, attributes: { side, source } }`.
-- For mods with a `repo_url` that aren't private: `sourceUrlTemplate` = `<repo_url>/blob/<version_tag>/src/main/java/{path}#L{line}`. Private mods are in the pack, so they get an entry, just without a source link.
-- Mods or versions that can't be found, or versions without a file, go to `missing` with a reason.
-- `--from <metadata file>` reads an existing metadata file instead of `--manifest`/`--assets`, to apply overrides to it (§B5.3).
-- `--override <mod>=<tag>:<file>` (repeatable) replaces that mod's entry with a newer release (§B5.3): `file` (sanitized like the assembler does), `version` = `<tag>`, the old version replaced by `<tag>` in `sourceUrlTemplate` (`/blob/<version>/`), and `attributes.override` = `"true"`. The `label` then ends with ` + <k> newer releases`, `<k>` being the number of entries marked as overrides (e.g. `GTNH daily #1234 + 2 newer releases`); an existing suffix is replaced. An override for a mod that isn't in the metadata is an error.
-
-## B4. GTNH config
-ByteSearch-Index `bytesearch-gtnh.json`: the GTNH-wide config passed to `index` and `check-linkage` (each index release carries the copy it was built with, §B5.4; `update-index` reuses the `reflectionApis` recorded in its base index, §A6.4), containing at least `reflectionApis` for Forge's helpers: `cpw/mods/fml/relauncher/ReflectionHelper` (`findField`, `findMethod`, `getPrivateValue`, `setPrivateValue`) and `cpw/mods/fml/common/ObfuscationReflectionHelper` (`getPrivateValue`, `setPrivateValue`), with the right `classArg`/`nameArgs` for each overload. A mod repository's own `bytesearch.json` (repo root, optional) is merged after it.
-
-## B5. Index builds and publishing
-The index is built by one workflow, **`rebuild-index.yml` in `GTNewHorizons/ByteSearch-Index`**, and published as a **GitHub release of that repository**. It runs in two modes:
-- **`daily`**: a full build from a daily pack, started by DreamAssemblerXXL once a daily build has been published.
-- **`release`**: started by a mod's `release-tags.yml` once its tag has been released. It replaces that mod's jar in the current index with an **incremental build** (`update-index`, §A6.4), so a PR that uses another mod's new methods isn't checked against a daily from before they were released.
-
-The published index is therefore always "the latest successful daily + every newer mod release since then" (the **overrides**). The state needed to build the next one is the latest release itself: its index, its metadata (which marks the overrides) and its info JSON (§B5.4). Runs need no other storage, and only the `daily` mode needs the platform classes and the pack's jars.
-
-### B5.1 Triggers
-**DreamAssemblerXXL** (`daily-modpack-build.yml`): a step at the end of the `upload` job, after "Publish daily release" and "Push daily changelog in commit to master". It creates a token with DreamAssemblerXXL's GitHub App (`actions/create-github-app-token`, `repositories: ByteSearch-Index`, `permission-actions: write`; the app is installed on ByteSearch-Index) and runs:
-```
-gh workflow run rebuild-index.yml -R GTNewHorizons/ByteSearch-Index -f mode=daily \
-  -f daily_tag=daily-<today> -f daily_run_number=$GITHUB_RUN_NUMBER -f daily_run_id=$GITHUB_RUN_ID -f daxxl_sha=<pushed commit>
-```
-`daily_tag` is the `GTNH-Daily-Builds` release tag, `daxxl_sha` the commit the daily pushed to `master` (it contains that daily's `releases/manifests/daily.json` and `gtnh-assets.json`). The step has `continue-on-error: true`, so ByteSearch can never fail the daily build. Since it's in the `upload` job, only dailies that passed their tests are indexed.
-
-**`release-tags.yml`** (GTNH-Actions-Workflows, shared by every mod): a last step that runs only if the GitHub release was created ("Release under current tag" gets `id: release`; that step is `continue-on-error`) and the tag is neither a snapshot nor a `-pre` tag:
-```yaml
-      - name: Trigger ByteSearch index rebuild
-        if: ${{ steps.release.outcome == 'success' && env.SNAPSHOT != 'true' && env.PRERELEASE != 'true' && env.BYTESEARCH_TOKEN != '' }}
-        continue-on-error: true
-        env:
-          BYTESEARCH_TOKEN: ${{ secrets.BYTESEARCH_INDEX_DISPATCH_TOKEN }}
-        run: |
-          GH_TOKEN="$BYTESEARCH_TOKEN" gh workflow run rebuild-index.yml -R GTNewHorizons/ByteSearch-Index \
-            -f mode=release -f repository="$GITHUB_REPOSITORY" -f tag="$RELEASE_VERSION"
-```
-`BYTESEARCH_INDEX_DISPATCH_TOKEN` is an organization secret (callers use `secrets: inherit`): a GitHub App token or fine-grained token with **Actions: write on ByteSearch-Index only**. It can start or cancel index runs; it can't push code, delete releases or touch any other repository. If it's not set, the step does nothing.
-
-### B5.2 Workflow settings
-```yaml
-on:
-  workflow_dispatch:
-    inputs:
-      mode:             { type: choice, options: [daily, release], required: true }
-      daily_tag:        { required: false }   # daily
-      daily_run_number: { required: false }   # daily
-      daily_run_id:     { required: false }   # daily
-      daxxl_sha:        { required: false }   # daily
-      repository:       { required: false }   # release, e.g. GTNewHorizons/GTNHLib
-      tag:              { required: false }   # release, e.g. 0.6.40
-concurrency: { group: bytesearch-index, queue: max }
-permissions: { contents: write }
-```
-- **One run at a time, every run kept:** `queue: max` keeps up to 100 waiting runs (GitHub's limit), so a burst of releases is built one by one. GitHub doesn't guarantee their order, so nothing may depend on it (§B5.3 step 7).
-- Inputs are only ever read through `env:`, never pasted into scripts as `${{ inputs.* }}`, and are checked against strict patterns before use. Anyone holding the dispatch token can send them, so `release` mode checks the release really exists (§B5.3), and jars are only ever downloaded from real GTNewHorizons releases.
-- The ByteSearch version is pinned with its sha256 in repository variables (`BYTESEARCH_VERSION`, `BYTESEARCH_SHA256`).
-- The workflow needs no other credentials: GTNH-Daily-Builds, DreamAssemblerXXL and the mod repositories are public, and the default `GITHUB_TOKEN` reads them.
-
-### B5.3 Steps
-Both modes:
-1. Check the inputs for the mode.
-2. Download the pinned ByteSearch release jar and verify its sha256; set up Java 26.
-3. Download the **current state**: the assets of `releases/latest` (§B5.4): `gtnh.bsindex`, `gtnh.metadata.json` and `gtnh-index.json`. The overrides are the metadata entries with `attributes.override` = `"true"`, and the daily used is in `gtnh-index.json` (`daily`). There's no state before the first `daily` run, and a `release` run then fails, saying a daily run is needed first.
-
-`daily` mode (a **full build**):
-
-4. Platform classes (§B2): restore from the cache, or build and cache them on a miss.
-5. Download the daily's **Java 17-26 Prism/MultiMC zip** and manifest zip from the `GTNH-Daily-Builds` release `daily_tag` (`gh release download`), and extract only the mods folders (`unzip ... '*/.minecraft/mods/*'`). These are exactly the pack's jars: the server zips lack client-only mods, and the Java 17-26 variant is the one indexed (the Java 8 zip isn't used).
-6. Download `gtnh-assets.json` from DreamAssemblerXXL at `daxxl_sha`. `daily.json` comes from the manifest zip.
-7. `python3 make-metadata.py --manifest daily.json --assets gtnh-assets.json --side CLIENT_JAVA9 --run-number <daily_run_number> --out base.metadata.json`.
-8. `java -jar bytesearch.jar index --classpath "<mods>/**" --platform <platform> --metadata base.metadata.json --config bytesearch-gtnh.json --out base.bsindex` (`/**` also covers subfolders such as `mods/1.7.10/`).
-9. **Carry over newer releases:** the overrides of the state from step 3 whose tag is still newer than the mod's version in `base.metadata.json` (releases made while the daily was being built and tested) are applied (steps 12–14). The others are dropped. With none left, `base.bsindex` and `base.metadata.json` are the result: continue at step 15.
-
-`release` mode (an **incremental build**):
-
-10. Look up the release: `GET repos/<repository>/releases/tags/<tag>`; if it doesn't exist, the run fails. The repository must be in the `GTNewHorizons` org. The mod name is the repository name (DreamAssemblerXXL matches mods to repositories by name). The run **succeeds without publishing** if:
-    - the state's `gtnh.metadata.json` has no artifact with that name (the mod isn't in the pack, or not in its `CLIENT_JAVA9` variant), or
-    - the tag ends in `-pre`, or
-    - the tag isn't newer than that artifact's `version` (the daily's version or an earlier override).
-
-    Versions are compared like DreamAssemblerXXL does (`LegacyVersion` order). Since only newer tags are applied, the result doesn't depend on the order runs execute in, and a failed run can be re-run later.
-11. The state's `gtnh.bsindex` and `gtnh.metadata.json` are the base, and the override to apply is this release. If `toolVersion` in the state's `gtnh-index.json` isn't the pinned `BYTESEARCH_VERSION` (ByteSearch was upgraded since), the incremental build would be refused (§A6.4): do a full build instead (daily steps 4–9 with the state's daily inputs), adding this release to the overrides carried over. Only the first run after an upgrade does this.
-
-Applying overrides (both modes):
-
-12. For each override, get its release (`GET repos/GTNewHorizons/<mod>/releases/tags/<tag>`) and pick the main jar with DreamAssemblerXXL's rules (`get_asset` in `daxxl/models/gtnh_version.py`: skip `version.json`, `*.zip`, and jars ending in `dev`, `sources`, `api`, `api2`, `javadoc`, `processor` or `forgePatches`; for tags ending in `-dev`, drop the first `-dev` from asset names before checking). Download it.
-13. `python3 make-metadata.py --from base.metadata.json --override <mod>=<tag>:<file> ... --out gtnh.metadata.json` (§B3).
-14. **Incremental build** (§A6.4): `java -jar bytesearch.jar update-index --index base.bsindex --new <the override jars> --metadata gtnh.metadata.json --out gtnh.bsindex`. Each jar replaces the artifact with its mod name; the platform classes, the other mods and the reflection APIs come from the base index. A jar the index has no artifact for fails the run (it can't happen after step 10's check, so it means the metadata is wrong).
-
-Publish (both modes):
-
-15. Write the info JSON (`index-info --json gtnh.bsindex`) to `gtnh-index.json` and add the state to it (§B5.4).
-16. Publish (§B5.4), then delete older index releases, keeping the newest 5.
-
-A run that fails publishes nothing, so the previous index and state stay current.
-
-### B5.4 Publishing
-Each run that builds an index creates a **new release** in ByteSearch-Index, tagged `index-<run_number>-<run_attempt>` and marked **latest**, with four assets: `gtnh.bsindex`, `gtnh-index.json`, `gtnh.metadata.json` (the metadata of the indexed classpath, overrides included) and the `bytesearch-gtnh.json` it was built with (`release` mode copies it from the base release). Its notes name the daily (with a link to the daily run) and list the overrides. Older releases are deleted with `--cleanup-tag`, keeping the newest 5 so PR checks that are still downloading one don't break. A release is never deleted and re-created under the same tag: in between, PR checks would find no index.
-
-`gtnh-index.json` is the info JSON (§A6.4) plus these fields:
-```json
-{
-  "daily": { "tag": "daily-2026-12-22+1234", "runNumber": 1234, "runId": 20123456789,
-             "runUrl": "https://github.com/GTNewHorizons/DreamAssemblerXXL/actions/runs/20123456789",
-             "daxxlSha": "<commit>" },
-  "trigger": { "mode": "release", "repository": "GTNewHorizons/GTNHLib", "tag": "0.6.40" }
-}
-```
-Its `version` is the daily's manifest `config` (e.g. `2.10.0-nightly-2026-12-11`), and the metadata `label` names the daily run and the overrides (e.g. `GTNH daily #1234 + 2 newer releases`), so PR reports say exactly what they were checked against.
-
-### B5.5 Limits
-- Only mods already in the daily get newer versions. A mod added to the pack after the daily, or a file the pack takes from a release in another way (such as `forgePatches` jars), only changes at the next daily.
-- A release whose `release-tags.yml` failed before the trigger step, or a tag made outside that workflow, is missing until the next daily. Starting `rebuild-index.yml` by hand with its repository and tag adds it.
-- The jar selection and version order copy DreamAssemblerXXL's rules (`get_asset`, `LegacyVersion`). If those change there, they must change here too.
-- Measure the run time of both modes on the real pack and report it in ByteSearch-Index's `README.md`. A `release` run is on the critical path of PR checks that wait for it (§B6); as an incremental build it should take well under a minute plus setup.
-
-## B6. PR workflows
-Modelled on `GTNH-Actions-Workflows/.github/workflows/latest-daily-integration-test.yml` and its template:
-
-1. **PR workflow** `.github/workflows/linkage-check.yml`, self-contained in each mod repository (first in the GTNHLib fork). GitHub can only call reusable workflows from a repository's `.github/workflows/`, so a later reusable version belongs in `GTNH-Actions-Workflows` (`on: workflow_call`) with the shim of item 2:
-   - Runs on `workflow_run` completion of **"Build and test"** for `pull_request` events, so it has a token that can post statuses/comments even for fork PRs. It **never checks out or executes PR code**: it only downloads the built jars.
-   - Steps:
-     1. Find the PR (same lookup as the existing integration-test workflow) and set commit status `LinkageCheck` = pending.
-     2. Download artifact `${repository_id}-build-libs` from the triggering run. Choose the main jar: the one without a classifier (exclude `-dev`, `-sources`, `-api`, `-javadoc`, …). If ambiguous, fail with a clear message.
-     3. **Baseline (`--old`)**: the base branch's build artifact, cached (see "Baseline caching" below). If none is available, omit `--old` so the version stored in the index (the daily's, or a newer release's, §B5) is used, and say so in the report.
-     4. **Wait for pending index builds:** if `rebuild-index.yml` in `GTNewHorizons/ByteSearch-Index` has a run that isn't completed (queued, waiting or in progress; `GET /repos/GTNewHorizons/ByteSearch-Index/actions/workflows/rebuild-index.yml/runs`, keeping runs whose `status` isn't `completed`), poll until they're all done, for at most 20 minutes. A PR that needs a mod release made just before it was built then gets an index that has it (§B5). After the time limit, go on with the latest index and say so in the report.
-     5. **Index:** download the assets of `GTNewHorizons/ByteSearch-Index` `releases/latest`: `gtnh.bsindex`, `gtnh-index.json` and `bytesearch-gtnh.json`. They're public release assets, so the default `GITHUB_TOKEN` is enough. Cache them with `actions/cache`, keyed on the release tag. Read `toolVersion` from `gtnh-index.json`, download that ByteSearch release jar (unless pinned) and verify the index `sha256`.
-     6. If no usable index was found, or it can't be read: set the commit status to `error` ("ByteSearch index unavailable") and stop. This is an infrastructure problem, not a PR failure.
-     7. Run `check-linkage --index gtnh.bsindex --new <pr jar> [--old <base jar>] --config bytesearch-gtnh.json [--config bytesearch.json] --fail-on error` with markdown + json output.
-     8. Report (see "Reporting on the PR" below).
-   - Settings (workflow `env`; inputs once it's reusable): `BYTESEARCH_VERSION` (optional pin, default: `toolVersion` from the info JSON), `BYTESEARCH_COMMENT` (default true), `BYTESEARCH_MIXINS`, `BYTESEARCH_REFLECTION` and `BYTESEARCH_ANNOTATIONS` (default true), `BYTESEARCH_INDEX_WAIT` (maximum wait of step 4, default 20 minutes), and the ByteSearch-Index / ByteSearch repositories to use. The three flags map to `--mixins`, `--reflection` and `--annotations`.
-   - The repository's own `bytesearch.json` is read from the PR's base branch, so a PR can't silence its own findings.
-2. **Later, template** for mod repos: a thin `workflow_run` shim calling the reusable workflow in `GTNH-Actions-Workflows`, like the existing integration-test template.
-
-**Baseline caching.** Building or downloading the base artifact on every push is wasteful, so:
-- Find the latest successful "Build and test" run on the PR's base branch (push event) and note its `head_sha`.
-- Use `actions/cache` with key `bytesearch-base-<repository_id>-<head_sha>`. On a hit, reuse the cached jar; on a miss, download that run's `build-libs` artifact, pick the main jar as in step 2, and save it to the cache.
-- `workflow_run` jobs run in the default branch's context, so the cache is shared by every PR of the repository. Subsequent pushes to the same PR (and other PRs on the same base commit) reuse the same baseline without downloading it again. When the base branch moves on, the next run picks up the new base build, which is what the PR will actually be merged into.
-- The cache also keeps the baseline available after the base run's artifact expires (as long as the cache entry is used at least once a week, GitHub's eviction rule for unused caches).
-
-**Reporting on the PR.**
-- **ERRORs fail the check:** commit status `LinkageCheck` = `failure`, with a description like "2 mods broken: 5 errors, 1 warning".
-- **WARNINGs never fail the check and never block merging:** with only warnings, the commit status is `success` with a description like "passed with 3 warnings".
-- **PR comment, only while there are ERRORs**, kept short to limit noise in the PR feed: a heading with the counts (`LinkageCheck: ❌ 58 errors, 0 warnings`) and one line naming the checked jar and commit, the index (daily build and number of newer releases), the baseline and the workflow run (where the full report is). On each run the bot first deletes its previous comment (found by the `<!-- bytesearch-report -->` marker), then posts a new one if there are still errors, so a push that still has errors shows up as new in the feed. Once all errors are fixed, the comment is just deleted. Warnings alone never produce a comment.
-- Always write the markdown to `$GITHUB_STEP_SUMMARY` and upload the JSON report as an artifact.
-- The report header names the index used: the label (daily run and number of newer releases), `config`, a link to the daily workflow run and to the index release, and the mods taken from newer releases (`attributes.override`).
-
-**Staleness:** a PR is checked against the latest index: the latest successful daily plus every mod release since then (§B5). Releases are added within minutes, and step 4 waits for pending index builds, so a PR that uses another mod's methods released just before can be checked as soon as it builds. The exceptions are in §B5.5. The report shows which index was used, and re-running the check picks up a newer one.
-
-**Local usage for GTNH developers** (in `integrations/gtnh/README.md`):
-```
-# with the latest index release of GTNewHorizons/ByteSearch-Index
-gh release download -R GTNewHorizons/ByteSearch-Index -p 'gtnh.bsindex' -p 'bytesearch-gtnh.json'
-java -jar bytesearch.jar check-linkage --index gtnh.bsindex --config bytesearch-gtnh.json --new build/libs/MyMod-1.2.3.jar
-
-# or directly against the mods folder of a local GTNH instance
-java -jar bytesearch.jar check-linkage --classpath "<instance>/.minecraft/mods/**" --new build/libs/MyMod-1.2.3.jar
-java -jar bytesearch.jar search --classpath "<instance>/.minecraft/mods/**" --refs-to 'gregtech/api/util/GTUtility#*'
-```
-
-## B7. GTNH validation
-- **Self-consistency:** `check-linkage` with `--old` == `--new` over the daily pack yields zero ERRORs.
-- **Real-world incidents** (documented manual procedure): run against historical GTNH cases where a mod release broke another mod. Maintainers will supply examples. The tool must flag them.
-
----
-
-# Milestones
-1. **M1:** Index + resolution engine + `check-linkage` for references (§A4.2), metadata file, text/json output, fixture tests.
-2. **M2:** hierarchy checks, outgoing check, `--all` mode, Mixin extraction + Mixin checks, markdown report, config file.
-3. **M3:** index file (`index`, reader, `index-info`, info JSON), generic example workflow, README.
-4. **M4:** reflection checks (`--reflection`, §A4.6).
-5. **M5:** annotation checks (`--annotations`, §A4.11): parameter annotations and annotation defaults in the model and the index file, fixture tests.
-6. **M6:** performance pass.
-7. **M7:** incremental index builds: the `update-index` command (§A6.4) with its tests (§A9 item 5).
-8. **M8:** GTNH integration: in ByteSearch-Index, the platform build, `make-metadata.py`, `bytesearch-gtnh.json` and `rebuild-index.yml` (§B5); the trigger steps in DreamAssemblerXXL's `daily-modpack-build.yml` and in `release-tags.yml`; the PR workflow in the mod repositories (incl. baseline caching and PR comment); the GTNH README in `integrations/gtnh/`.
-9. **M9:** `search` and `usages`.
-
-Each milestone ends with passing tests and an updated README.
-
----
-
-# Decisions (answered)
-- **Baseline:** the base branch's build artifact, cached by base commit so subsequent pushes reuse it (§B6).
-- **Warnings:** never fail the check or block merging; they're reported in a PR comment and in the commit status description (§B6).
-- **Experimental builds:** not checked; only daily builds are used.
-- **Pack variant indexed:** the Java 17-26 Prism/MultiMC zip of the daily build (§B5).
-- **Index publishing:** as a GitHub release of the dedicated repository `GTNewHorizons/ByteSearch-Index`, a new one for each build, marked latest (§B5.4). Only dailies that passed their tests are indexed.
-- **Newer mod releases:** each mod release made through `release-tags.yml` starts an incremental index build (`update-index`, §A6.4) that adds it to the latest index, so PRs using another mod's newly released methods aren't blocked until the next daily (§B5). Index builds run one at a time through a concurrency queue, and their state is kept in the latest release, so no release is lost when several come at once. The cost is an organization secret with Actions: write on ByteSearch-Index only.

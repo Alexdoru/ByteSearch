@@ -3,7 +3,7 @@ package bytesearch.core.pattern;
 import java.util.regex.Pattern;
 
 /**
- * The pattern syntax shared by search and the config file (SPEC §A7): {@code owner}, {@code owner#member} or
+ * The pattern syntax used by the config file (SPEC §A7): {@code owner}, {@code owner#member} or
  * {@code owner#member(desc)}. The owner is an internal or dotted class name in which {@code *} matches within one
  * package segment and {@code **} across segments; {@code *} in the member or descriptor matches anything.
  * A pattern without a member matches the class itself and all of its members.

@@ -3,7 +3,7 @@
 ByteSearch is a static bytecode analysis CLI tool for the JVM. It loads a set of jars into one in-memory index and runs
 analyses on it. See [SPEC.md](SPEC.md) for the full specification.
 
-Status: milestone M7. `check-linkage` reports what a change to one artifact breaks in the others:
+`check-linkage` reports what a change to one artifact breaks in the others:
 - references (calls, field accesses, type uses, method handles, invokedynamic and ConstantDynamic),
 - class hierarchies (final classes and methods, new abstract methods, overrides that stopped overriding),
 - references from the changed artifact into older versions of its dependencies (outgoing check),
@@ -14,7 +14,7 @@ Status: milestone M7. `check-linkage` reports what a change to one artifact brea
 It can also check a whole classpath (`--all`). Reports come as text, markdown or JSON, and a config file can ignore
 findings or change their severity. A classpath can be indexed once into an index file, so CI runs read one file
 instead of hundreds of jars, and an index file can be updated with new releases of some of its artifacts without
-rebuilding it. `search` comes in a later milestone.
+rebuilding it.
 
 ## Contents
 
