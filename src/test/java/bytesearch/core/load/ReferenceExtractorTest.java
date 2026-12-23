@@ -79,9 +79,6 @@ class ReferenceExtractorTest {
                 && r.owner().equals("java/lang/String"));
         find(refs, r -> r.kind() == ReferenceKind.TYPE && r.via() == Via.LDC && r.owner().equals("p/User"));
         find(refs, r -> r.kind() == ReferenceKind.TYPE && r.owner().equals("java/lang/IllegalStateException"));
-        final Reference string = find(refs, r -> r.kind() == ReferenceKind.STRING_CONSTANT);
-        assertEquals("s", string.owner());
-        assertEquals(Via.LDC, string.via());
     }
 
     @Test
@@ -161,8 +158,6 @@ class ReferenceExtractorTest {
                 }
                 """);
         find(refs, r -> r.role() == RefRole.BOOTSTRAP && r.owner().equals("java/lang/invoke/StringConcatFactory"));
-        find(refs, r -> r.kind() == ReferenceKind.STRING_CONSTANT && r.via() == Via.INVOKEDYNAMIC
-                && r.owner().contains("x="));
         find(refs, r -> r.role() == RefRole.BOOTSTRAP && r.owner().equals("java/lang/runtime/ObjectMethods"));
         final Reference getter = find(refs, r -> r.kind() == ReferenceKind.METHOD_HANDLE
                 && r.opcode() == Opcodes.H_GETFIELD);
@@ -191,6 +186,5 @@ class ReferenceExtractorTest {
         assertEquals(Via.CONSTANT_DYNAMIC, make.via());
         assertEquals(Asm.FIRST_LINE, make.line());
         find(refs, r -> r.kind() == ReferenceKind.TYPE && r.owner().equals("q/Value"));
-        find(refs, r -> r.kind() == ReferenceKind.STRING_CONSTANT && r.owner().equals("name"));
     }
 }

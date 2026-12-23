@@ -44,7 +44,7 @@ public final class ReferenceEvaluator {
                     ? evaluateLambda(ref, lambdaExtras, trace)
                     : evaluateMember(ref, accessor, trace);
             case METHOD_HANDLE -> evaluateMember(ref, accessor, trace);
-            case STRING_CONSTANT, REFLECTION -> Outcome.OK;
+            case REFLECTION -> Outcome.OK;
         };
         return raw.ok() ? raw : decorate(raw, ref);
     }

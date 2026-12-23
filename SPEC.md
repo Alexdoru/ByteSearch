@@ -122,7 +122,6 @@ Reference   kind, owner, name, desc, opcode, fromClass, fromMethod (name+desc), 
                          catch type, superclass, interface),
                    METHOD_HANDLE (method handles: from invokedynamic / ConstantDynamic, and
                                   ldc Handle; see §A3.3.1),
-                   STRING_CONSTANT (ldc String),
                    REFLECTION (a reflective lookup with constant arguments, §A4.6: lookup kind,
                                class, member names, API and member descriptor)
             every reference also records `via`: DIRECT | INVOKEDYNAMIC | CONSTANT_DYNAMIC | LDC,
@@ -138,7 +137,7 @@ Lambdas, method references (`Foo::bar`, `Foo::new`), records, string concatenati
    - `Type` of sort METHOD (a `MethodType`) → TYPE references for every class in the descriptor. Unlike ordinary descriptors, these are resolved eagerly when the call site is linked, so they **are** linkage-relevant.
    - `Type` of sort OBJECT/ARRAY (a class constant) → TYPE reference.
    - `ConstantDynamic` → recurse into its bootstrap method and arguments; a class in its own field descriptor → TYPE reference.
-   - `String` → STRING_CONSTANT (other primitive constants are ignored).
+   - `String` and primitive constants are ignored.
 3. **The call site descriptor:** classes in an `invokedynamic`'s own descriptor are resolved when the call site is linked → TYPE references.
 4. **Lambdas and method references** (bootstrap `LambdaMetafactory.metafactory` or `altMetafactory`): the functional interface is the return type of the call site descriptor, its method name is the `invokedynamic`'s name, and its erased signature is bootstrap argument 0. Also produce an **interface method reference** for that name + erased descriptor on the functional interface. If the target artifact renames or changes the abstract method of a functional interface that other artifacts implement with lambdas, the generated lambda class no longer implements it → `AbstractMethodError` at call time (code `LAMBDA_INTERFACE_MISMATCH`). For `altMetafactory`, also cover the extra marker interfaces and bridge method types in its arguments.
    The check: the generated class implements one method named like the call site for the SAM descriptor and each bridge descriptor. It's a mismatch if the SAM no longer resolves as an interface method, or if the functional interface or a marker interface has an abstract method (after default methods and public `Object` methods are taken into account) that isn't one of those.
@@ -477,7 +476,6 @@ The index file is the serialized index of a World (§A3.4): every classpath arti
 - **Annotation data, Mixin data and reflection facts are always stored**, even though their checks are opt-in, so `--annotations`/`--mixins`/`--reflection` work against any index file.
 - **Mixin refmap mappings** per artifact (§A5): mixin class → annotation string → remapped string.
 - **Reflection facts** extracted per §A4.6, for the **built-in** JDK APIs and for any `reflectionApis` in configs given to the `index` command. They're stored as REFLECTION references of their methods (§A3.3). The header records the `reflectionApis` the index was built with: `check-linkage --reflection --index` with a config whose `reflectionApis` the index doesn't have fails with exit code 2 and says to rebuild the index with that config, since the facts for those APIs aren't in it.
-- **String constants** per artifact, deduplicated, with locations. They're stored as the STRING_CONSTANT references of each method (so with class, method and line), and each string is stored once per artifact in its string pool.
 
 ### A6.3 Format
 - Compact binary format organized as **one section per artifact**, plus the header and an artifact table of contents (offsets) so an artifact can be loaded or skipped individually. Each section has its own string pool (rather than one per file), so sections are self-contained; strings are interned across artifacts when loaded.
@@ -513,7 +511,7 @@ bytesearch index-info <index file>   print header, artifacts, versions, sizes
 ```
 **Info JSON** (`--info-out`), for CI workflows that publish and consume index files:
 ```json
-{ "formatVersion": 1, "toolVersion": "0.3.0", "sha256": "<of the .bsindex file>",
+{ "formatVersion": 2, "toolVersion": "0.3.0", "sha256": "<of the .bsindex file>",
   "label": "My platform", "version": "2.10.0",
   "created": "...", "artifacts": 248, "missing": ["SomePrivatePlugin"] }
 ```

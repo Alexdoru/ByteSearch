@@ -5,7 +5,6 @@ public enum ReferenceKind {
     FIELD_ACCESS,
     TYPE,
     METHOD_HANDLE,
-    STRING_CONSTANT,
     /** A reflective lookup, see {@link ReflectionFact}. */
     REFLECTION
 }

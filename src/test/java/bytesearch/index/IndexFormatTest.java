@@ -6,8 +6,6 @@ import bytesearch.core.load.UsageException;
 import bytesearch.core.model.AnnotationInfo;
 import bytesearch.core.model.Artifact;
 import bytesearch.core.model.ClassInfo;
-import bytesearch.core.model.Reference;
-import bytesearch.core.model.ReferenceKind;
 import bytesearch.metadata.MetadataFile;
 import bytesearch.support.Fixture;
 import org.junit.jupiter.api.Test;
@@ -43,15 +41,14 @@ class IndexFormatTest {
             package p;
             import java.lang.annotation.*;
             @All(i = -5, j = 1L << 40, f = 1.5f, d = -2.25, c = 'x', b = (byte) -1, s = (short) 300, z = true,
-                 str = "s", type = String[].class, e = RetentionPolicy.RUNTIME,
+                 str = "\\uD800 lone surrogate", type = String[].class, e = RetentionPolicy.RUNTIME,
                  nested = @Retention(RetentionPolicy.SOURCE), ints = {1, -2}, strs = {})
             public class Uses implements Runnable {
-                public static final String WEIRD = "\\uD800 lone surrogate";
                 @Deprecated private int x;
                 private class Inner { int get() { return x; } }
                 public void accept(int first, @Deprecated String second) { }
                 public void run() {
-                    final Runnable r = () -> System.out.println(WEIRD + x);
+                    final Runnable r = () -> System.out.println(x);
                     r.run();
                     final java.util.function.Supplier<Object> s = Inner::new;
                 }
@@ -99,6 +96,7 @@ class IndexFormatTest {
         assertEquals(1L << 40, values.get("j"));
         assertEquals('x', values.get("c"));
         assertEquals((short) 300, values.get("s"));
+        assertEquals("\uD800 lone surrogate", values.get("str"));
         assertEquals(new AnnotationInfo.TypeValue("[Ljava/lang/String;"), values.get("type"));
         assertEquals(List.of(1, -2), values.get("ints"));
         final List<List<AnnotationInfo>> parameters = uses.findMethod("accept", "(ILjava/lang/String;)V")
@@ -109,9 +107,6 @@ class IndexFormatTest {
                         new AnnotationInfo.EnumValue("Ljava/lang/annotation/ElementType;", "METHOD")),
                 read.classpath().get(0).find("p/All").findMethod("targets", "()[Ljava/lang/annotation/ElementType;")
                         .annotationDefault());
-        final List<String> strings = uses.references().stream()
-                .filter(r -> r.kind() == ReferenceKind.STRING_CONSTANT).map(Reference::owner).toList();
-        assertTrue(strings.stream().anyMatch(s -> s.contains("\uD800 lone surrogate")), strings.toString());
         assertEquals("outer.jar!/libs/inner.jar", read.classpath().get(0).getChildren().get(0).getOrigin());
     }
 
@@ -146,10 +141,13 @@ class IndexFormatTest {
     @Test
     void otherFormatVersionIsRejectedNamingTheToolVersionItNeeds() {
         final Path file = dir.resolve("future.bsindex");
-        IndexFormat.current().write(new IndexData(header(2, "9.9.9"), List.of(loadFixture()), List.of()), file);
+        final int otherVersion = BinaryIndexFormat.FORMAT_VERSION + 1;
+        IndexFormat.current().write(new IndexData(header(otherVersion, "9.9.9"), List.of(loadFixture()), List.of()),
+                file);
         final IndexFormatException e = assertThrows(IndexFormatException.class,
                 () -> IndexFormat.current().read(file, entry -> true));
-        assertTrue(e.getMessage().contains("format version 2") && e.getMessage().contains("bytesearch 9.9.9"),
+        assertTrue(e.getMessage().contains("format version " + otherVersion)
+                        && e.getMessage().contains("bytesearch 9.9.9"),
                 e.getMessage());
         assertThrows(IndexFormatException.class, () -> IndexFormat.current().summary(file));
     }

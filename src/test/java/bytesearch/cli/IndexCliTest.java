@@ -68,7 +68,7 @@ class IndexCliTest {
         final JsonObject json = JsonParser.parseString(cli("check-linkage", "--index", index.toString(),
                 "--new", scenario.newJar().toString(), "--format", "json").out()).getAsJsonObject();
         assertEquals("deps.bsindex", json.getAsJsonObject("index").get("file").getAsString());
-        assertEquals(1, json.getAsJsonObject("index").get("formatVersion").getAsInt());
+        assertEquals(2, json.getAsJsonObject("index").get("formatVersion").getAsInt());
     }
 
     @Test
@@ -82,7 +82,7 @@ class IndexCliTest {
         final Path info = dir.resolve("deps.json");
         final Path index = index(scenario, "--metadata", metadata.toString(), "--info-out", info.toString());
         final JsonObject json = JsonParser.parseString(Files.readString(info)).getAsJsonObject();
-        assertEquals(1, json.get("formatVersion").getAsInt());
+        assertEquals(2, json.get("formatVersion").getAsInt());
         assertEquals(ToolInfo.version(), json.get("toolVersion").getAsString());
         assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(index))),
                 json.get("sha256").getAsString());
@@ -95,7 +95,7 @@ class IndexCliTest {
         assertEquals(Files.readString(info), cli("index-info", "--json", index.toString()).out());
         final Result text = cli("index-info", index.toString());
         assertEquals(0, text.exitCode(), text.err());
-        assertTrue(text.out().contains("index format version 1, written by bytesearch " + ToolInfo.version()),
+        assertTrue(text.out().contains("index format version 2, written by bytesearch " + ToolInfo.version()),
                 text.out());
         assertTrue(text.out().contains("Classpath: Example 2026.12"), text.out());
         assertTrue(text.out().contains("Missing: Private (private repository)"), text.out());
@@ -115,14 +115,14 @@ class IndexCliTest {
         assertEquals(0, indexed.exitCode(), indexed.err());
         assertTrue(indexed.out().contains("[timing] load: "), indexed.out());
         assertTrue(indexed.out().contains("[timing] write: "), indexed.out());
-        assertTrue(indexed.out().contains("deps.bsindex: index format version 1"), indexed.out());
+        assertTrue(indexed.out().contains("deps.bsindex: index format version 2"), indexed.out());
         assertTrue(indexed.out().contains("[consumer.jar]"), indexed.out());
 
         final Path report = dir.resolve("report.json");
         final Result checked = cli("check-linkage", "--index", index.toString(), "--new",
                 scenario.newJar().toString(), "--format", "json", "--output", report.toString());
         assertEquals(1, checked.exitCode(), checked.err());
-        assertTrue(checked.out().contains("deps.bsindex: index format version 1"), checked.out());
+        assertTrue(checked.out().contains("deps.bsindex: index format version 2"), checked.out());
         assertTrue(checked.out().contains("[timing] index: "), checked.out());
         assertTrue(checked.out().contains("Parsed jars:"), checked.out());
         assertTrue(checked.out().contains("target-new"), checked.out());

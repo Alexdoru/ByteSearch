@@ -39,7 +39,7 @@ import java.util.zip.Inflater;
 final class BinaryIndexFormat implements IndexFormat {
 
     static final BinaryIndexFormat INSTANCE = new BinaryIndexFormat();
-    static final int FORMAT_VERSION = 1;
+    static final int FORMAT_VERSION = 2;
 
     private static final byte[] MAGIC = "BSINDEX\0".getBytes(StandardCharsets.US_ASCII);
     private static final int MAX_PREFIX = MAGIC.length + 4 + 2 + 0xFFFF + 8;

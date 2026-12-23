@@ -144,8 +144,6 @@ class ReferenceExtractor extends MethodVisitor {
             handleRef(handle, via, role, lambda);
         } else if (value instanceof ConstantDynamic condy) {
             condyRefs(condy);
-        } else if (value instanceof String string) {
-            add(ReferenceKind.STRING_CONSTANT, via, Opcodes.LDC, false, role, lambda, string, null, null);
         }
     }
 

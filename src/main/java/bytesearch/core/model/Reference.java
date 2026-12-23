@@ -14,7 +14,7 @@ public record Reference(ReferenceKind kind, String owner, String name, String de
         if (kind == ReferenceKind.REFLECTION) {
             return ReflectionFact.of(this).targetDisplay();
         }
-        if (kind == ReferenceKind.TYPE || kind == ReferenceKind.STRING_CONSTANT) {
+        if (kind == ReferenceKind.TYPE) {
             return owner;
         }
         return owner + "." + name + " " + desc;

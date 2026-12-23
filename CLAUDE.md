@@ -24,7 +24,7 @@ Static bytecode analysis tool for the JVM. **SPEC.md is the full specification a
 - `core/pattern`: the `owner#member(desc)` pattern syntax used by the config file.
 - `mixin`: Mixin metadata from stored annotations (`MixinExtractor`), selectors, `MixinChecker`; the recognised annotations are listed in `MixinAnnotations`.
 - `config`: config files and `FindingPolicy` (ignore rules, severity overrides).
-- `index`: index files (`IndexFormat` interface, `BinaryIndexFormat` + `SectionCodec` for format version 1), `IndexBuilder` for the `index` command (always a full build), `IndexUpdater` for `update-index` (incremental build). Bump `BinaryIndexFormat.FORMAT_VERSION` on any incompatible change.
+- `index`: index files (`IndexFormat` interface, `BinaryIndexFormat` + `SectionCodec` for format version 2), `IndexBuilder` for the `index` command (always a full build), `IndexUpdater` for `update-index` (incremental build). Bump `BinaryIndexFormat.FORMAT_VERSION` on any incompatible change.
 - `metadata`: metadata file. `analysis`: one `Analysis` per check (references diff, whole classpath, hierarchy, outgoing, mixins, reflection, annotations) and the `check-linkage` runner. `report`: findings and the text/markdown/JSON renderers. `cli`: picocli commands.
 
 ## Tests
