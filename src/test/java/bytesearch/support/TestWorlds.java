@@ -24,6 +24,6 @@ public final class TestWorlds {
     }
 
     public static Path jar(Path dir, String name, int release, String... sources) {
-        return Fixture.writeJar(dir.resolve(name + ".jar"), Fixture.compile(release, List.of(), List.of(sources)));
+        return Fixture.writeJar(dir.resolve(name + ".jar"), Fixture.compile(dir, release, List.of(), List.of(sources)));
     }
 }

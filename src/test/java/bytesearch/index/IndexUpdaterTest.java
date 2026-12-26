@@ -68,9 +68,9 @@ class IndexUpdaterTest {
 
     @BeforeEach
     void buildIndexes() throws Exception {
-        final Path apiJar = Fixture.writeJar(dir.resolve("old/A.jar"), Fixture.compile(17, List.of(),
+        final Path apiJar = Fixture.writeJar(dir.resolve("old/A.jar"), Fixture.compile(dir, 17, List.of(),
                 List.of(API, REFLECT)));
-        apiNewJar = Fixture.writeJar(dir.resolve("change/A-new.jar"), Fixture.compile(17, List.of(),
+        apiNewJar = Fixture.writeJar(dir.resolve("change/A-new.jar"), Fixture.compile(dir, 17, List.of(),
                 List.of(API_NEW, REFLECT)));
         final List<Path> api = List.of(apiJar);
         writeWithNested(dir.resolve("old/B-1.0.jar"),
@@ -81,11 +81,11 @@ class IndexUpdaterTest {
                         public class UseB { void use() { a.Api.gone(); a.Reflect.findField(a.Api.class, "field"); } }
                         """),
                 "inner-b.jar", "package ib; public class InnerB { void use() { a.Api.gone(); } }", api);
-        Fixture.writeJar(dir.resolve("old/C.jar"), Fixture.compile(17, api,
+        Fixture.writeJar(dir.resolve("old/C.jar"), Fixture.compile(dir, 17, api,
                 List.of("package c; public class UseC { int read() { return a.Api.field; } }")));
         Files.copy(apiJar, dir.resolve("new/A.jar"));
         Files.copy(dir.resolve("old/C.jar"), dir.resolve("new/C.jar"));
-        platformJar = Fixture.writeJar(dir.resolve("platform/plat.jar"), Fixture.compile(17, List.of(),
+        platformJar = Fixture.writeJar(dir.resolve("platform/plat.jar"), Fixture.compile(dir, 17, List.of(),
                 List.of("package plat; public class Base { }")));
 
         config = dir.resolve("bytesearch.json");
@@ -115,9 +115,9 @@ class IndexUpdaterTest {
 
     private Path writeWithNested(Path jar, List<String> sources, String innerName, String innerSource,
                                  List<Path> classpath) {
-        final Map<String, byte[]> entries = new LinkedHashMap<>(Fixture.compile(17, classpath, sources));
+        final Map<String, byte[]> entries = new LinkedHashMap<>(Fixture.compile(dir, 17, classpath, sources));
         final Path inner = Fixture.writeJar(dir.resolve("inner/" + innerName),
-                Fixture.compile(17, classpath, List.of(innerSource)));
+                Fixture.compile(dir, 17, classpath, List.of(innerSource)));
         entries.put("META-INF/jars/" + innerName, Fixture.readAll(inner));
         return Fixture.writeJar(jar, entries);
     }

@@ -86,7 +86,7 @@ class ResolverTest {
     @Test
     void missingSupertypeIsUnknownOnlyWhenTheLookupReachesIt() {
         final Path stub = TestWorlds.jar(dir.resolve("stub"), "stub", 17, "package lib; public class Gone { }");
-        final Path jar = Fixture.writeJar(dir.resolve("a.jar"), Fixture.compile(17, List.of(stub), List.of(
+        final Path jar = Fixture.writeJar(dir.resolve("a.jar"), Fixture.compile(dir, 17, List.of(stub), List.of(
                 "package p; public class C extends lib.Gone { public void own() { } }")));
         final Resolver resolver = resolver(Set.of(), jar);
         assertEquals("p/C", declaring(resolver.resolveMethod("p/C", "own", "()V", trace())));

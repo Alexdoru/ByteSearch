@@ -158,7 +158,7 @@ class IndexCliTest {
     void jarsReplaceIndexArtifactsWithTheSameName() {
         final Scenario scenario = brokenScenario();
         final Path index = index(scenario);
-        final Path fixed = Fixture.writeJar(dir.resolve("fixed/consumer.jar"), Fixture.compile(17,
+        final Path fixed = Fixture.writeJar(dir.resolve("fixed/consumer.jar"), Fixture.compile(dir, 17,
                 List.of(scenario.oldJar()), List.of("package c; public class User { void use() { t.Api.kept(); } }")));
         final Result result = cli("check-linkage", "--index", index.toString(), "--classpath",
                 fixed.toString(), "--new", scenario.newJar().toString(), "--format", "json");

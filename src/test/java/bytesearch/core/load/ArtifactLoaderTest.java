@@ -25,9 +25,9 @@ class ArtifactLoaderTest {
     @Test
     void nestedJarsBecomeChildArtifacts() throws Exception {
         final Path inner = Fixture.writeJar(dir.resolve("inner.jar"),
-                Fixture.compile(17, List.of(), List.of("package lib; public class Lib { }")));
+                Fixture.compile(dir, 17, List.of(), List.of("package lib; public class Lib { }")));
         final Map<String, byte[]> outerEntries = new LinkedHashMap<>(
-                Fixture.compile(17, List.of(), List.of("package app; public class App { }")));
+                Fixture.compile(dir, 17, List.of(), List.of("package app; public class App { }")));
         outerEntries.put("META-INF/jars/inner.jar", Files.readAllBytes(inner));
         final Path outer = Fixture.writeJar(dir.resolve("outer.jar"), outerEntries);
 
@@ -46,7 +46,7 @@ class ArtifactLoaderTest {
     @Test
     void unparseableClassIsSkippedWithAWarning() {
         final Map<String, byte[]> entries = new LinkedHashMap<>(
-                Fixture.compile(17, List.of(), List.of("package app; public class App { }")));
+                Fixture.compile(dir, 17, List.of(), List.of("package app; public class App { }")));
         entries.put("app/Broken.class", new byte[] {(byte) 0xCA, (byte) 0xFE, 1, 2, 3});
         final Diagnostics diagnostics = new Diagnostics();
         final Artifact artifact = new ArtifactLoader(diagnostics).load(Fixture.writeJar(dir.resolve("a.jar"), entries));
@@ -58,7 +58,7 @@ class ArtifactLoaderTest {
 
     @Test
     void multiReleaseVariantsAndDescriptorsAreNotIndexed() {
-        final Map<String, byte[]> compiled = Fixture.compile(17, List.of(), List.of("package app; public class App { }"));
+        final Map<String, byte[]> compiled = Fixture.compile(dir, 17, List.of(), List.of("package app; public class App { }"));
         final Map<String, byte[]> entries = new LinkedHashMap<>(compiled);
         entries.put("META-INF/versions/17/app/App.class", compiled.get("app/App.class"));
         entries.put("module-info.class", new byte[] {1});

@@ -26,7 +26,7 @@ class ReflectionExtractorTest {
 
     private List<Reference> facts(String source) {
         final Artifact artifact = new ArtifactLoader(new Diagnostics()).load(Fixture.writeJar(dir.resolve("r.jar"),
-                Fixture.compile(17, List.of(), List.of(source))));
+                Fixture.compile(dir, 17, List.of(), List.of(source))));
         return artifact.classes().stream()
                 .flatMap(info -> info.references().stream())
                 .filter(ref -> ref.kind() == ReferenceKind.REFLECTION)

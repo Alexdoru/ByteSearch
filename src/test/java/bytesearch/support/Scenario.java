@@ -156,34 +156,34 @@ public final class Scenario {
         final List<Path> base = new ArrayList<>();
         if (!platform.isEmpty()) {
             platformJar = Fixture.writeJar(dir.resolve("platform/platform.jar"),
-                    Fixture.compile(release, List.of(), platform));
+                    Fixture.compile(dir, release, List.of(), platform));
             base.add(platformJar);
         }
         if (!stubs.isEmpty()) {
-            base.add(Fixture.writeJar(dir.resolve("stubs/stubs.jar"), Fixture.compile(release, base, stubs)));
+            base.add(Fixture.writeJar(dir.resolve("stubs/stubs.jar"), Fixture.compile(dir, release, base, stubs)));
         }
         Path dependencyJar = null;
         if (!dependency.isEmpty()) {
             dependencyJar = Fixture.writeJar(classpathDir.resolve("dependency.jar"),
-                    Fixture.compile(release, base, dependency));
+                    Fixture.compile(dir, release, base, dependency));
         }
         Path newDependencyJar = dependencyJar;
         if (!newDependency.isEmpty()) {
             newDependencyJar = Fixture.writeJar(dir.resolve("newdep/dependency.jar"),
-                    Fixture.compile(release, base, newDependency));
+                    Fixture.compile(dir, release, base, newDependency));
         }
-        final Map<String, byte[]> oldEntries = new LinkedHashMap<>(Fixture.compile(release,
+        final Map<String, byte[]> oldEntries = new LinkedHashMap<>(Fixture.compile(dir, release,
                 with(base, oldUsesNewDependency ? newDependencyJar : dependencyJar), oldSources));
         oldEntries.putAll(oldClasses);
         oldJar = Fixture.writeJar(classpathDir.resolve("target.jar"), oldEntries);
-        final Map<String, byte[]> newEntries = new LinkedHashMap<>(Fixture.compile(release,
+        final Map<String, byte[]> newEntries = new LinkedHashMap<>(Fixture.compile(dir, release,
                 with(base, newDependencyJar), newSources));
         newEntries.putAll(newClasses);
         newEntries.putAll(newResources);
         newJar = Fixture.writeJar(dir.resolve("new/target-new.jar"), newEntries);
         final List<Path> consumerClasspath = with(base, dependencyJar);
         consumerClasspath.add(oldJar);
-        final Map<String, byte[]> consumerEntries = new LinkedHashMap<>(Fixture.compile(
+        final Map<String, byte[]> consumerEntries = new LinkedHashMap<>(Fixture.compile(dir,
                 consumerRelease > 0 ? consumerRelease : release, consumerClasspath, consumerSources));
         consumerEntries.putAll(consumerClasses);
         consumerEntries.putAll(consumerResources);

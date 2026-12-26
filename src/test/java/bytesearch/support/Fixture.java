@@ -34,15 +34,19 @@ public final class Fixture {
     private Fixture() {
     }
 
-    /** Compiles the sources and returns class file bytes by entry name ({@code p/Foo.class}). */
-    public static Map<String, byte[]> compile(int release, List<Path> classpath, List<String> sources) {
+    /**
+     * Compiles the sources and returns class file bytes by entry name ({@code p/Foo.class}). The compiler output is
+     * left in a new subdirectory of {@code dir}, which should be inside the test's {@code @TempDir}.
+     */
+    public static Map<String, byte[]> compile(Path dir, int release, List<Path> classpath, List<String> sources) {
         if (sources.isEmpty()) {
             return Map.of();
         }
         final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         final Path out;
         try {
-            out = Files.createTempDirectory("bytesearch-fixture");
+            Files.createDirectories(dir);
+            out = Files.createTempDirectory(dir, "compiled");
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

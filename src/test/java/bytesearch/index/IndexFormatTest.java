@@ -59,8 +59,8 @@ class IndexFormatTest {
     Path dir;
 
     private Artifact loadFixture() {
-        final Map<String, byte[]> inner = Fixture.compile(17, List.of(), List.of("package q; public class InNested { }"));
-        final Map<String, byte[]> entries = new LinkedHashMap<>(Fixture.compile(17, List.of(), List.of(ANNOTATION, USES)));
+        final Map<String, byte[]> inner = Fixture.compile(dir, 17, List.of(), List.of("package q; public class InNested { }"));
+        final Map<String, byte[]> entries = new LinkedHashMap<>(Fixture.compile(dir, 17, List.of(), List.of(ANNOTATION, USES)));
         entries.put("libs/inner.jar", Fixture.readAll(Fixture.writeJar(dir.resolve("inner.jar"), inner)));
         entries.put("mixins.test.json", """
                 { "package": "p.mixin", "mixins": ["A"], "client": ["B"] }
@@ -80,7 +80,7 @@ class IndexFormatTest {
     void roundTripKeepsEverythingAnalysesUse() {
         final Artifact outer = loadFixture();
         final Artifact platform = new ArtifactLoader(new Diagnostics()).load(Fixture.writeJar(dir.resolve("p.jar"),
-                Fixture.compile(17, List.of(), List.of("package plat; public abstract class Base { }"))));
+                Fixture.compile(dir, 17, List.of(), List.of("package plat; public abstract class Base { }"))));
         final Path file = dir.resolve("out/test.bsindex");
         final IndexHeader header = header(BinaryIndexFormat.FORMAT_VERSION, "1.0");
         IndexFormat.current().write(new IndexData(header, List.of(outer), List.of(platform)), file);
@@ -123,7 +123,7 @@ class IndexFormatTest {
     @Test
     void skippedArtifactsAndTheirNestedJarsAreNotLoaded() throws Exception {
         final Artifact other = new ArtifactLoader(new Diagnostics()).load(Fixture.writeJar(dir.resolve("other.jar"),
-                Fixture.compile(17, List.of(), List.of("package o; public class Other { }"))));
+                Fixture.compile(dir, 17, List.of(), List.of("package o; public class Other { }"))));
         final Path file = dir.resolve("a.bsindex");
         IndexFormat.current().write(new IndexData(header(BinaryIndexFormat.FORMAT_VERSION, "1.0"),
                 List.of(loadFixture(), other), List.of()), file);
