@@ -55,7 +55,11 @@ public final class HierarchyAnalysis implements Analysis {
             }
         }
         final Set<String> unimplementedNames = new HashSet<>();
+        final Set<MethodInfo> overridingFinal = new HashSet<>();
         for (final HierarchyChecker.Problem problem : newChecker.problems(info)) {
+            if (problem.code() == FindingCode.FINAL_METHOD_OVERRIDDEN) {
+                overridingFinal.add(problem.consumerMethod());
+            }
             if (!oldKeys.contains(problem.key())) {
                 findings.add(finding(info, problem));
                 if (problem.code() == FindingCode.ABSTRACT_NOT_IMPLEMENTED) {
@@ -65,13 +69,20 @@ public final class HierarchyAnalysis implements Analysis {
             }
         }
         for (final MethodInfo method : info.getMethods()) {
-            if (!HierarchyChecker.canOverride(method) || (method.access() & Opcodes.ACC_SYNTHETIC) != 0
-                    || unimplementedNames.contains(method.name())) {
+            if (!HierarchyChecker.canOverride(method) || (method.access() & Opcodes.ACC_SYNTHETIC) != 0) {
                 continue;
             }
-            final Finding lost = overrideLost(info, method, context, oldChecker, newChecker);
-            if (lost != null) {
-                findings.add(lost);
+            if (!unimplementedNames.contains(method.name())) {
+                final Finding lost = overrideLost(info, method, context, oldChecker, newChecker);
+                if (lost != null) {
+                    findings.add(lost);
+                }
+            }
+            if (!overridingFinal.contains(method)) {
+                final Finding gained = overrideGained(info, method, context, oldChecker, newChecker);
+                if (gained != null) {
+                    findings.add(gained);
+                }
             }
         }
         return findings;
@@ -95,6 +106,26 @@ public final class HierarchyAnalysis implements Analysis {
                 .targetMember(before.method().display())
                 .message(info.getName() + "." + method.name() + " " + method.desc() + " no longer overrides "
                         + before.method().display())
+                .build();
+    }
+
+    /** A method that overrode nothing in OLD and overrides a target method in NEW (a warning, not a crash). */
+    private static Finding overrideGained(ClassInfo info, MethodInfo method, AnalysisContext context,
+                                          HierarchyChecker oldChecker, HierarchyChecker newChecker) {
+        final HierarchyChecker.Overridden after = newChecker.findOverridden(info, method);
+        if (after == null || after.unknown() || !context.isTargetClass(after.declaring().getName())) {
+            return null;
+        }
+        if (oldChecker.findOverridden(info, method) != null) {
+            return null;
+        }
+        return FindingFactory.at(info, method)
+                .severity(Severity.WARNING)
+                .code(FindingCode.OVERRIDE_GAINED)
+                .targetArtifact(FindingFactory.artifactName(after.declaring()))
+                .targetMember(after.method().display())
+                .message(info.getName() + "." + method.name() + " " + method.desc() + " now overrides "
+                        + after.method().display())
                 .build();
     }
 

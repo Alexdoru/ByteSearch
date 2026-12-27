@@ -250,6 +250,13 @@ For each consumer class `C` whose superclass chain or interfaces include a targe
   - One finding per method. `targetMember` is the conflicting method of the target artifact if there is one, otherwise the first one found; the message names all of them. The same method doesn't also get ABSTRACT_NOT_IMPLEMENTED.
   - **Limitation (v1):** lambdas whose functional interface inherits conflicting default methods aren't checked.
 - An inherited method `C` overrides changed its descriptor (so `C`'s method silently stops overriding) → **WARNING** ("override no longer overrides"). This isn't a crash but often a silent bug; it's cheap to detect. Also reported when the overridden method was removed; not reported for methods whose name already has an ABSTRACT_NOT_IMPLEMENTED error (a changed interface method would otherwise give both).
+- A method of `C` that overrode nothing in OLD overrides a target method in NEW (JVMS §5.4.5) → **WARNING**, code OVERRIDE_GAINED. This isn't a crash, but calls to the target's method on a `C` now run `C`'s method, which may not have been written for that. The cause doesn't matter: the target method became overridable (package-private or private → protected or public, static → instance), was added to a superclass or interface, or came with a new supertype.
+  - Nothing distinguishes an accidental override from a consumer that added the method ahead of time on purpose, so both are reported.
+  - Not reported when `C`'s method already overrode another method in OLD, including one of a consumer class or interface. If several consumer classes of one chain declare the method, only the topmost one is therefore reported.
+  - Not reported when the OLD lookup reaches a class that isn't in the World before finding an overridden method, since the method may already have overridden something there.
+  - Not reported for synthetic methods (e.g. bridges), nor when the method gets FINAL_METHOD_OVERRIDDEN.
+  - One finding per method of `C`. `targetMember` is the overridden method in NEW.
+  - **Limitation (v1):** a method that already implemented an interface method in OLD and now also overrides a superclass method isn't reported.
 - Superclass became an interface, interface became a class, or superclass removed: reported by the reference check of §A4.2 (superclass/interfaces are TYPE references), so not repeated here.
 - Problems that already existed in OLD are counted as pre-existing (and listed with `--show-preexisting`), like references. The same applies to the Mixin checks of §A4.5.
 - Superclass removed → covered by class resolution (**ERROR**).
@@ -330,7 +337,7 @@ Reports print a one-line notice when no platform classes were provided.
 
 ### A4.8 Whole-classpath mode (`--all`)
 `check-linkage --all` resolves every reference in the classpath against the classpath itself (no old/new diff) and reports every `FAILED` reference and failing link check as an ERROR. `UNKNOWN` results are counted, and listed as INFO findings with `--show-unknown`. Hierarchy, outgoing and Mixin checks apply in their non-diff form (e.g. a mixin selector that matches nothing).
-In this mode, the outgoing check is part of the reference check (every reference is checked anyway), OVERRIDE_LOST has no non-diff form, and a mixin whose target class can't be decided counts as unknown.
+In this mode, the outgoing check is part of the reference check (every reference is checked anyway), OVERRIDE_LOST and OVERRIDE_GAINED have no non-diff form, and a mixin whose target class can't be decided counts as unknown.
 
 The reflection checks (§A4.6) report, as ERRORs:
 - REFLECTION_CLASS_MISSING for a class lookup none of whose classes exists, where each is **definitely missing**: in a package the classpath owns (§A3.5).
@@ -348,7 +355,8 @@ code          e.g. MISSING_CLASS, MISSING_METHOD, MISSING_FIELD, STATIC_MISMATCH
               ITF_MISMATCH, ILLEGAL_ACCESS, FINAL_FIELD_WRITE, ABSTRACT_INSTANTIATION (`new` on an
               abstract class or interface), CLASS_INTERFACE_MISMATCH (superclass is an interface, or
               implemented interface is a class), FINAL_CLASS_EXTENDED,
-              FINAL_METHOD_OVERRIDDEN, ABSTRACT_NOT_IMPLEMENTED, DEFAULT_METHOD_CONFLICT, OVERRIDE_LOST,
+              FINAL_METHOD_OVERRIDDEN, ABSTRACT_NOT_IMPLEMENTED, DEFAULT_METHOD_CONFLICT,
+              OVERRIDE_LOST, OVERRIDE_GAINED,
               MIXIN_TARGET_CLASS_NOT_FOUND, MIXIN_SHADOW_TARGET_NOT_FOUND, MIXIN_TARGET_METHOD_NOT_FOUND,
               MIXIN_AT_TARGET_NOT_FOUND, MIXIN_DEFINITION_TARGET_NOT_FOUND,
               MIXIN_ACCESSOR_TARGET_NOT_FOUND, OUTGOING_UNRESOLVED,
@@ -561,8 +569,9 @@ Used by the config file (§A4.10): `owner` or `owner#member` or `owner#member(de
    - method removed / renamed / descriptor changed; field removed / type changed; class removed / moved package
    - static ↔ instance change; class ↔ interface change; visibility reduced (private, package, protected cases)
    - final added to class / method / field (with consumer write)
-   - abstract method added to a class/interface implemented by a consumer; default method added (must **not** be reported)
+   - abstract method added to a class/interface implemented by a consumer; default method added that no consumer class declares (must **not** be reported)
    - default method added to an interface that conflicts with a default method of another interface of a consumer class, directly and through an abstract superclass; must **not** be reported when the class, a superclass or a subinterface overrides it, or when the other method is abstract
+   - override gained: package-private → public with the consumer in another package, method added to a superclass, default method added to an interface; must **not** be reported when the consumer is in the same package (it already overrode the package-private method), when its method already overrode another one, or when the target method is final (FINAL_METHOD_OVERRIDDEN only)
    - method moved to a superclass in the target (must **not** be reported)
    - inherited-member call through a consumer subclass
    - `invokedynamic` (§A3.3.1), each as its own test:
