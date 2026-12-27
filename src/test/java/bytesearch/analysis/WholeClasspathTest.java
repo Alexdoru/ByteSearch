@@ -89,6 +89,18 @@ class WholeClasspathTest {
     }
 
     @Test
+    void conflictingDefaultMethodsAreReported() throws Exception {
+        final Scenario scenario = new Scenario(dir)
+                .old("package t; public interface Service { }")
+                .newer("package t; public interface Service { default void foo() { } }")
+                .consumer("package c; public interface Other { default void foo() { } }",
+                        "package c; public class Impl implements Other, t.Service { }");
+        final Finding finding = single(runAll(scenario, false).findings(), FindingCode.DEFAULT_METHOD_CONFLICT);
+        assertEquals("c/Impl", finding.consumerClass());
+        assertEquals("c/Other.foo ()V", finding.targetMember());
+    }
+
+    @Test
     void unknownReferencesAreListedOnlyWithShowUnknown() throws Exception {
         final Report report = runAll(scenario(), true);
         final Finding unknown = single(report.findings(), FindingCode.PLATFORM_UNKNOWN, "lib/Elsewhere.x ()V");

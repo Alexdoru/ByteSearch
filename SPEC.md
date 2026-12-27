@@ -243,6 +243,12 @@ For each consumer class `C` whose superclass chain or interfaces include a targe
 - Superclass became an interface, or an implemented interface became a class → **ERROR** (`IncompatibleClassChangeError`).
 - A method `C` overrides became `final` in the target → **ERROR** (`LinkageError`/`VerifyError`).
 - `C` is concrete and NEW introduces an abstract method (abstract class method, or interface method without a `default`) that `C` doesn't implement and didn't need to implement in OLD → **ERROR** (`AbstractMethodError` when called).
+- `C` is concrete and inherits conflicting default methods in NEW → **ERROR** (`IncompatibleClassChangeError` when called), code DEFAULT_METHOD_CONFLICT. There's a conflict when, for one name and descriptor, two or more maximally-specific superinterface methods (JVMS §5.4.3.3) are non-abstract, and neither `C` nor a superclass declares a non-private, non-static method with that signature.
+  - Not a conflict: a subinterface that overrides the conflicting methods, a single default method next to abstract ones, or the same default method inherited through several paths.
+  - Abstract classes and interfaces aren't reported themselves, only their concrete subclasses.
+  - Not reported when a superclass or superinterface of `C` isn't in the World, since it could settle the conflict.
+  - One finding per method. `targetMember` is the conflicting method of the target artifact if there is one, otherwise the first one found; the message names all of them. The same method doesn't also get ABSTRACT_NOT_IMPLEMENTED.
+  - **Limitation (v1):** lambdas whose functional interface inherits conflicting default methods aren't checked.
 - An inherited method `C` overrides changed its descriptor (so `C`'s method silently stops overriding) → **WARNING** ("override no longer overrides"). This isn't a crash but often a silent bug; it's cheap to detect. Also reported when the overridden method was removed; not reported for methods whose name already has an ABSTRACT_NOT_IMPLEMENTED error (a changed interface method would otherwise give both).
 - Superclass became an interface, interface became a class, or superclass removed: reported by the reference check of §A4.2 (superclass/interfaces are TYPE references), so not repeated here.
 - Problems that already existed in OLD are counted as pre-existing (and listed with `--show-preexisting`), like references. The same applies to the Mixin checks of §A4.5.
@@ -342,7 +348,7 @@ code          e.g. MISSING_CLASS, MISSING_METHOD, MISSING_FIELD, STATIC_MISMATCH
               ITF_MISMATCH, ILLEGAL_ACCESS, FINAL_FIELD_WRITE, ABSTRACT_INSTANTIATION (`new` on an
               abstract class or interface), CLASS_INTERFACE_MISMATCH (superclass is an interface, or
               implemented interface is a class), FINAL_CLASS_EXTENDED,
-              FINAL_METHOD_OVERRIDDEN, ABSTRACT_NOT_IMPLEMENTED, OVERRIDE_LOST,
+              FINAL_METHOD_OVERRIDDEN, ABSTRACT_NOT_IMPLEMENTED, DEFAULT_METHOD_CONFLICT, OVERRIDE_LOST,
               MIXIN_TARGET_CLASS_NOT_FOUND, MIXIN_SHADOW_TARGET_NOT_FOUND, MIXIN_TARGET_METHOD_NOT_FOUND,
               MIXIN_AT_TARGET_NOT_FOUND, MIXIN_DEFINITION_TARGET_NOT_FOUND,
               MIXIN_ACCESSOR_TARGET_NOT_FOUND, OUTGOING_UNRESOLVED,
@@ -556,6 +562,7 @@ Used by the config file (§A4.10): `owner` or `owner#member` or `owner#member(de
    - static ↔ instance change; class ↔ interface change; visibility reduced (private, package, protected cases)
    - final added to class / method / field (with consumer write)
    - abstract method added to a class/interface implemented by a consumer; default method added (must **not** be reported)
+   - default method added to an interface that conflicts with a default method of another interface of a consumer class, directly and through an abstract superclass; must **not** be reported when the class, a superclass or a subinterface overrides it, or when the other method is abstract
    - method moved to a superclass in the target (must **not** be reported)
    - inherited-member call through a consumer subclass
    - `invokedynamic` (§A3.3.1), each as its own test:

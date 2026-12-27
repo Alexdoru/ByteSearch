@@ -222,6 +222,15 @@ public final class Resolver {
         if (candidates.isEmpty()) {
             return missing != null ? missing(missing) : null;
         }
+        final List<ClassInfo> nonAbstract = withoutShadowed(candidates, trace).stream()
+                .filter(itf -> !itf.findMethod(name, desc).isAbstract())
+                .toList();
+        final ClassInfo chosen = nonAbstract.size() == 1 ? nonAbstract.get(0) : candidates.get(0);
+        return new Resolved(chosen, chosen.findMethod(name, desc));
+    }
+
+    /** The interfaces that have no subinterface among the others: those whose methods are maximally specific. */
+    List<ClassInfo> withoutShadowed(List<ClassInfo> candidates, Trace trace) {
         final List<ClassInfo> maximal = new ArrayList<>();
         for (final ClassInfo candidate : candidates) {
             boolean shadowed = false;
@@ -235,11 +244,7 @@ public final class Resolver {
                 maximal.add(candidate);
             }
         }
-        final List<ClassInfo> nonAbstract = maximal.stream()
-                .filter(itf -> !itf.findMethod(name, desc).isAbstract())
-                .toList();
-        final ClassInfo chosen = nonAbstract.size() == 1 ? nonAbstract.get(0) : candidates.get(0);
-        return new Resolved(chosen, chosen.findMethod(name, desc));
+        return maximal;
     }
 
     /** Adds every superinterface of c and its superclasses; returns the first missing class name, if any. */

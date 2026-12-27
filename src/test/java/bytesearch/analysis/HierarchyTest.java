@@ -2,10 +2,13 @@ package bytesearch.analysis;
 
 import bytesearch.report.Finding;
 import bytesearch.report.FindingCode;
+import bytesearch.report.Report;
 import bytesearch.report.Severity;
 import bytesearch.support.Scenario;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -102,6 +105,100 @@ class HierarchyTest {
                 .consumer("package c; public abstract class Partial implements t.Service { }",
                         "package c; public class Full implements t.Service { public void added() { } }")
                 .run());
+    }
+
+    private Scenario defaultAddedToService(String... consumer) {
+        return new Scenario(dir)
+                .old("package t; public interface Service { }")
+                .newer("package t; public interface Service { default void foo() { } }")
+                .consumer(consumer);
+    }
+
+    @Test
+    void defaultMethodAddedConflictsWithAnotherInterface() {
+        final List<Finding> findings = defaultAddedToService(
+                "package c; public interface Other { default void foo() { } }",
+                "package c; public class Impl implements Other, t.Service { }").findings();
+        final Finding finding = single(findings, FindingCode.DEFAULT_METHOD_CONFLICT);
+        assertError(finding, "java.lang.IncompatibleClassChangeError");
+        assertEquals("c/Impl", finding.consumerClass());
+        assertEquals("t/Service.foo ()V", finding.targetMember());
+        assertEquals("c/Impl inherits conflicting default methods: c/Other.foo ()V, t/Service.foo ()V",
+                finding.message());
+        assertEquals(1, findings.size(), findings.toString());
+    }
+
+    @Test
+    void defaultMethodConflictThroughAbstractSuperclassIsReportedOnTheConcreteClass() {
+        final Finding finding = single(defaultAddedToService(
+                "package c; public interface Other { default void foo() { } }",
+                "package c; public abstract class Middle implements Other, t.Service { }",
+                "package c; public class Impl extends Middle { }").findings(), FindingCode.DEFAULT_METHOD_CONFLICT);
+        assertEquals("c/Impl", finding.consumerClass());
+    }
+
+    @Test
+    void defaultMethodConflictUnderASharedAbstractMethodIsNotAlsoUnimplemented() {
+        final List<Finding> findings = new Scenario(dir)
+                .old("package t; public interface Root { void foo(); }",
+                        "package t; public interface Service extends Root { }")
+                .newer("package t; public interface Root { void foo(); }",
+                        "package t; public interface Service extends Root { default void foo() { } }")
+                .consumer("package c; public interface Other extends t.Root { default void foo() { } }",
+                        "package c; public class Impl implements t.Root, Other, t.Service { }")
+                .findings();
+        single(findings, FindingCode.DEFAULT_METHOD_CONFLICT, "t/Service.foo ()V");
+        assertEquals(1, findings.size(), findings.toString());
+    }
+
+    @Test
+    void settledDefaultMethodsAreNotAConflict() {
+        assertClean(defaultAddedToService(
+                "package c; public interface Other { default void foo() { } }",
+                "package c; public class Overrides implements Other, t.Service { public void foo() { } }",
+                "package c; public class Base { public void foo() { } }",
+                "package c; public class Inherits extends Base implements Other, t.Service { }",
+                "package c; public interface Both extends Other, t.Service { default void foo() { } }",
+                "package c; public class ThroughSubinterface implements Other, t.Service, Both { }",
+                "package c; public abstract class OnlyAbstract implements Other, t.Service { }",
+                "package c; public interface Left extends t.Service { }",
+                "package c; public interface Right extends t.Service { }",
+                "package c; public class Diamond implements Left, Right { }")
+                .run());
+    }
+
+    @Test
+    void defaultMethodNextToAnAbstractOneIsNotAConflict() {
+        assertClean(new Scenario(dir)
+                .old("package t; public interface Service { }")
+                .newer("package t; public interface Service { void foo(); }")
+                .consumer("package c; public interface Other { default void foo() { } }",
+                        "package c; public class Impl implements t.Service, Other { }")
+                .run());
+    }
+
+    @Test
+    void defaultMethodConflictIsNotReportedWhenASuperclassIsUnknown() {
+        assertTrue(defaultAddedToService(
+                "package c; public interface Other { default void foo() { } }",
+                "package c; public class Impl extends p.Unknown implements Other, t.Service { }")
+                .stub("package p; public class Unknown { }")
+                .findings().stream().noneMatch(f -> f.code() == FindingCode.DEFAULT_METHOD_CONFLICT));
+    }
+
+    @Test
+    void existingDefaultMethodConflictIsPreexisting() {
+        final ClassWriter impl = new ClassWriter(0);
+        impl.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, "c/Impl", null, "java/lang/Object",
+                new String[]{"c/Other", "t/Service"});
+        impl.visitEnd();
+        final Report report = new Scenario(dir)
+                .both("package t; public interface Service { default void foo() { } }")
+                .consumer("package c; public interface Other { default void foo() { } }")
+                .consumerClass("c/Impl", impl.toByteArray())
+                .run();
+        assertEquals(0, report.findings().size(), report.findings().toString());
+        assertEquals(1, report.counts().preexisting());
     }
 
     @Test

@@ -336,6 +336,7 @@ Classes in the other artifacts that extend or implement classes of the changed a
 | `FINAL_CLASS_EXTENDED` | ERROR | A class extends a final class. |
 | `FINAL_METHOD_OVERRIDDEN` | ERROR | A method overrides a final method. |
 | `ABSTRACT_NOT_IMPLEMENTED` | ERROR | A concrete class doesn't implement an abstract method it inherits (an abstract class method, or an interface method without a default). |
+| `DEFAULT_METHOD_CONFLICT` | ERROR | A concrete class inherits the same default method from several unrelated interfaces and doesn't override it. |
 | `OVERRIDE_LOST` | WARNING | A method no longer overrides the method it overrode with the old version, because that method changed its descriptor or was removed. Not reported with `--all`. |
 
 ### 3.3. Outgoing references

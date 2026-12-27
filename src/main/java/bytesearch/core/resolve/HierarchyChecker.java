@@ -9,9 +9,13 @@ import bytesearch.report.FindingCode;
 import org.objectweb.asm.Opcodes;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Class-loading problems of a class with its supertypes (SPEC §A4.3), in one world. Thread-safe. */
 public final class HierarchyChecker {
@@ -27,7 +31,10 @@ public final class HierarchyChecker {
         this.world = resolver.getWorld();
     }
 
-    /** FINAL_CLASS_EXTENDED, FINAL_METHOD_OVERRIDDEN and ABSTRACT_NOT_IMPLEMENTED problems of the class. */
+    /**
+     * FINAL_CLASS_EXTENDED, FINAL_METHOD_OVERRIDDEN, DEFAULT_METHOD_CONFLICT and ABSTRACT_NOT_IMPLEMENTED problems
+     * of the class.
+     */
     public List<Problem> problems(ClassInfo c) {
         final List<Problem> problems = new ArrayList<>();
         final Trace trace = world.newTrace();
@@ -51,7 +58,12 @@ public final class HierarchyChecker {
             }
         }
         if (!c.isInterface() && !c.isAbstract()) {
-            problems.addAll(unimplementedAbstractMethods(c, trace));
+            final Set<String> conflicting = new HashSet<>();
+            for (final List<MethodInfo> conflict : conflictingDefaultMethods(c, trace)) {
+                conflicting.add(signature(conflict.get(0)));
+                problems.add(defaultMethodConflict(c, conflict, trace));
+            }
+            problems.addAll(unimplementedAbstractMethods(c, conflicting, trace));
         }
         return problems;
     }
@@ -68,7 +80,75 @@ public final class HierarchyChecker {
         return null;
     }
 
-    private List<Problem> unimplementedAbstractMethods(ClassInfo c, Trace trace) {
+    /** The groups of maximally-specific default methods with the same signature that no class method overrides. */
+    private List<List<MethodInfo>> conflictingDefaultMethods(ClassInfo c, Trace trace) {
+        final Resolver.Superinterfaces superinterfaces = resolver.superinterfaces(c, trace);
+        if (superinterfaces.missing() != null) {
+            return List.of();
+        }
+        final Map<String, List<MethodInfo>> defaults = new LinkedHashMap<>();
+        for (final ClassInfo itf : superinterfaces.interfaces()) {
+            for (final MethodInfo method : itf.getMethods()) {
+                if (canOverride(method) && !method.isAbstract()) {
+                    defaults.computeIfAbsent(signature(method), key -> new ArrayList<>(1)).add(method);
+                }
+            }
+        }
+        final List<List<MethodInfo>> conflicts = new ArrayList<>();
+        for (final List<MethodInfo> methods : defaults.values()) {
+            if (methods.size() < 2) {
+                continue;
+            }
+            final String name = methods.get(0).name();
+            final String desc = methods.get(0).desc();
+            if (isDeclaredByClass(c, name, desc, trace)) {
+                continue;
+            }
+            final List<ClassInfo> declaring = superinterfaces.interfaces().stream()
+                    .filter(itf -> {
+                        final MethodInfo method = itf.findMethod(name, desc);
+                        return method != null && canOverride(method);
+                    })
+                    .toList();
+            final List<MethodInfo> conflict = resolver.withoutShadowed(declaring, trace).stream()
+                    .map(itf -> itf.findMethod(name, desc))
+                    .filter(method -> !method.isAbstract())
+                    .toList();
+            if (conflict.size() > 1) {
+                conflicts.add(conflict);
+            }
+        }
+        return conflicts;
+    }
+
+    private boolean isDeclaredByClass(ClassInfo c, String name, String desc, Trace trace) {
+        ClassInfo current = c;
+        for (int depth = 0; current != null && depth < MAX_DEPTH; depth++) {
+            final MethodInfo method = current.findMethod(name, desc);
+            if (method != null && canOverride(method)) {
+                return true;
+            }
+            current = current.getSuperName() == null ? null : world.find(current.getSuperName(), trace);
+        }
+        return false;
+    }
+
+    private Problem defaultMethodConflict(ClassInfo c, List<MethodInfo> conflict, Trace trace) {
+        final MethodInfo reported = conflict.stream()
+                .filter(method -> world.getTargetNames().contains(method.owner()))
+                .findFirst()
+                .orElse(conflict.get(0));
+        return new Problem(FindingCode.DEFAULT_METHOD_CONFLICT, null, world.find(reported.owner(), trace),
+                reported.display(), c.getName() + " inherits conflicting default methods: "
+                + conflict.stream().map(MethodInfo::display).collect(Collectors.joining(", ")), RuntimeErrors.ICCE);
+    }
+
+    private static String signature(MethodInfo method) {
+        return method.name() + method.desc();
+    }
+
+    /** @param excluded signatures not to report */
+    private List<Problem> unimplementedAbstractMethods(ClassInfo c, Set<String> excluded, Trace trace) {
         final List<Problem> problems = new ArrayList<>();
         final List<ClassInfo> supertypes = new ArrayList<>();
         ClassInfo current = c.getSuperName() == null ? null : world.find(c.getSuperName(), trace);
@@ -77,11 +157,11 @@ public final class HierarchyChecker {
             current = current.getSuperName() == null ? null : world.find(current.getSuperName(), trace);
         }
         supertypes.addAll(resolver.superinterfaces(c, trace).interfaces());
-        final Set<String> seen = new LinkedHashSet<>();
+        final Set<String> seen = new HashSet<>(excluded);
         for (final ClassInfo supertype : supertypes) {
             for (final MethodInfo abstractMethod : supertype.getMethods()) {
                 if (!abstractMethod.isAbstract() || abstractMethod.isStatic()
-                        || !seen.add(abstractMethod.name() + abstractMethod.desc())) {
+                        || !seen.add(signature(abstractMethod))) {
                     continue;
                 }
                 final Resolution selected = resolver.resolveMethod(c.getName(), abstractMethod.name(),
