@@ -134,6 +134,38 @@ public final class MixinStubs {
             package com.llamalad7.mixinextras.injector.wrapoperation;
             public interface Operation<R> { R call(Object... args); }
             """,
+            """
+            package com.llamalad7.mixinextras.sugar;
+            import java.lang.annotation.*;
+            @Retention(RetentionPolicy.CLASS)
+            public @interface Local { int ordinal() default -1; Class<?> type() default void.class; }
+            """,
+            """
+            package com.llamalad7.mixinextras.expression;
+            import com.llamalad7.mixinextras.sugar.Local;
+            import java.lang.annotation.*;
+            @Retention(RetentionPolicy.CLASS) @Target(ElementType.METHOD) @Repeatable(Definitions.class)
+            public @interface Definition {
+                String id();
+                String[] method() default {};
+                String[] field() default {};
+                Class<?>[] type() default {};
+                Local[] local() default {};
+                boolean remap() default true;
+            }
+            """,
+            """
+            package com.llamalad7.mixinextras.expression;
+            import java.lang.annotation.*;
+            @Retention(RetentionPolicy.CLASS) @Target(ElementType.METHOD)
+            public @interface Definitions { Definition[] value(); }
+            """,
+            """
+            package com.llamalad7.mixinextras.expression;
+            import java.lang.annotation.*;
+            @Retention(RetentionPolicy.CLASS) @Target(ElementType.METHOD)
+            public @interface Expression { String[] value(); String id() default ""; }
+            """,
     };
 
     private MixinStubs() {

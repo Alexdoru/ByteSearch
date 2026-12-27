@@ -88,8 +88,37 @@ public final class MixinExtractor {
             }
         }
         return new MixinInfo.Injector(method, MixinAnnotations.simpleName(annotation.desc()),
-                strings(values.get("method")), descs, ats,
+                strings(values.get("method")), descs, ats, definitions(method, remap),
                 values.get("require") instanceof Integer require ? require : null, remap, dynamic);
+    }
+
+    private static List<MixinInfo.Definition> definitions(MethodInfo method, boolean injectorRemap) {
+        final List<MixinInfo.Definition> definitions = new ArrayList<>();
+        for (final AnnotationInfo annotation : method.annotations()) {
+            if (annotation.desc().equals(MixinAnnotations.DEFINITION)) {
+                definitions.add(definition(annotation, injectorRemap));
+            } else if (annotation.desc().equals(MixinAnnotations.DEFINITIONS)) {
+                for (final Object value : list(annotation.values().get("value"))) {
+                    if (value instanceof AnnotationInfo nested) {
+                        definitions.add(definition(nested, injectorRemap));
+                    }
+                }
+            }
+        }
+        return definitions;
+    }
+
+    private static MixinInfo.Definition definition(AnnotationInfo definition, boolean injectorRemap) {
+        final Map<String, Object> values = definition.values();
+        final List<String> types = new ArrayList<>();
+        for (final Object value : list(values.get("type"))) {
+            if (value instanceof AnnotationInfo.TypeValue type) {
+                types.add(type.desc());
+            }
+        }
+        return new MixinInfo.Definition(String.valueOf(values.get("id")), strings(values.get("method")),
+                strings(values.get("field")), types, !list(values.get("local")).isEmpty(),
+                remap(definition, injectorRemap));
     }
 
     private static MixinInfo.Desc desc(AnnotationInfo desc) {

@@ -16,6 +16,8 @@ public final class MixinAnnotations {
     public static final String DYNAMIC = "Lorg/spongepowered/asm/mixin/Dynamic;";
     public static final String ACCESSOR = "Lorg/spongepowered/asm/mixin/gen/Accessor;";
     public static final String INVOKER = "Lorg/spongepowered/asm/mixin/gen/Invoker;";
+    public static final String DEFINITION = "Lcom/llamalad7/mixinextras/expression/Definition;";
+    public static final String DEFINITIONS = "Lcom/llamalad7/mixinextras/expression/Definitions;";
 
     /** Packages (internal names) whose annotations can be injectors; sub-packages included (MixinExtras v2, wrapoperation). */
     public static final List<String> INJECTOR_PACKAGES = List.of(

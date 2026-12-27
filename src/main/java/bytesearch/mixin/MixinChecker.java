@@ -1,9 +1,11 @@
 package bytesearch.mixin;
 
 import bytesearch.core.model.ClassInfo;
+import bytesearch.core.model.Descriptors;
 import bytesearch.core.model.FieldInfo;
 import bytesearch.core.model.MemberInfo;
 import bytesearch.core.model.MethodInfo;
+import bytesearch.core.model.RefRole;
 import bytesearch.core.model.Reference;
 import bytesearch.core.model.ReferenceKind;
 import bytesearch.core.model.Via;
@@ -13,10 +15,13 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** Checks one mixin against one of its target classes in one world (SPEC §A4.5). Thread-safe. */
 public final class MixinChecker {
@@ -223,6 +228,88 @@ public final class MixinChecker {
         for (final MixinInfo.At at : injector.ats()) {
             checkAt(mixin, at, injector, matched, target, soft, label, problems);
         }
+        final Map<String, List<MixinInfo.Definition>> definitions = new LinkedHashMap<>();
+        for (final MixinInfo.Definition definition : injector.definitions()) {
+            definitions.computeIfAbsent(definition.id(), id -> new ArrayList<>()).add(definition);
+        }
+        definitions.forEach((id, alternatives) ->
+                checkDefinition(mixin, id, alternatives, injector, matched, target, soft, problems));
+    }
+
+    private void checkDefinition(MixinInfo mixin, String id, List<MixinInfo.Definition> alternatives,
+                                 MixinInfo.Injector injector, Set<MethodInfo> matched, ClassInfo target, boolean soft,
+                                 List<MixinProblem> problems) {
+        final MethodInfo method = injector.method();
+        final String label = "@Definition \"" + id + "\"";
+        final List<Predicate<Reference>> matchers = new ArrayList<>();
+        final List<String> targets = new ArrayList<>();
+        final List<String> described = new ArrayList<>();
+        boolean undecidable = false;
+        for (final MixinInfo.Definition definition : alternatives) {
+            undecidable |= definition.local();
+            for (final boolean field : new boolean[]{false, true}) {
+                final String kind = field ? "field" : "method";
+                for (final String raw : field ? definition.fields() : definition.methods()) {
+                    final String text = mixin.remap(raw, definition.remap());
+                    try {
+                        final MemberSelector selector = MemberSelector.parse(text);
+                        matchers.add(ref -> (field ? isFieldAccess(ref) : isMethodUse(ref))
+                                && selector.matches(ref.owner(), ref.name(), ref.desc()));
+                        targets.add(text);
+                        described.add(kind + " " + describe(raw, text));
+                    } catch (IllegalArgumentException e) {
+                        problems.add(invalid(method, label + " " + kind, text, e.getMessage(), target));
+                        undecidable = true;
+                    }
+                }
+            }
+            for (final String type : definition.types()) {
+                final String className = Descriptors.descriptorClass(type);
+                if (className == null) {
+                    undecidable = true;
+                    continue;
+                }
+                matchers.add(ref -> isTypeUse(ref) && ref.owner().equals(className));
+                targets.add(className);
+                described.add("type " + className);
+            }
+        }
+        if (undecidable || matchers.isEmpty() || matched.isEmpty() || injector.dynamic()) {
+            return;
+        }
+        for (final MethodInfo candidate : matched) {
+            for (final Reference ref : target.references(candidate)) {
+                if (matchers.stream().anyMatch(matcher -> matcher.test(ref))) {
+                    return;
+                }
+            }
+        }
+        final List<String> names = matched.stream().map(m -> m.name() + m.desc()).toList();
+        problems.add(new MixinProblem(FindingCode.MIXIN_DEFINITION_TARGET_NOT_FOUND, method, targets.get(0),
+                label + ": " + String.join(" / ", described) + " matches no instruction in " + target.getName() + "."
+                        + String.join(", ", names) + (soft ? " (require = 0)" : ""),
+                soft, key(FindingCode.MIXIN_DEFINITION_TARGET_NOT_FOUND, method, id, target.getName()),
+                soft ? null : INVALID_INJECTION));
+    }
+
+    private static boolean isFieldAccess(Reference ref) {
+        return ref.kind() == ReferenceKind.FIELD_ACCESS && ref.via() == Via.DIRECT;
+    }
+
+    private static boolean isMethodUse(Reference ref) {
+        return ref.kind() == ReferenceKind.METHOD_CALL && ref.via() == Via.DIRECT
+                || isMethodReference(ref) && ref.opcode() != Opcodes.H_NEWINVOKESPECIAL;
+    }
+
+    private static boolean isTypeUse(Reference ref) {
+        // NOP marks catch types, which aren't instructions
+        return ref.kind() == ReferenceKind.TYPE && ref.opcode() != Opcodes.NOP
+                && (ref.via() == Via.DIRECT || ref.via() == Via.LDC)
+                || isMethodReference(ref) && ref.opcode() == Opcodes.H_NEWINVOKESPECIAL;
+    }
+
+    private static boolean isMethodReference(Reference ref) {
+        return ref.kind() == ReferenceKind.METHOD_HANDLE && ref.lambdaSite() && ref.role() == RefRole.BSM_ARG;
     }
 
     private void checkAt(MixinInfo mixin, MixinInfo.At at, MixinInfo.Injector injector, Set<MethodInfo> matched,

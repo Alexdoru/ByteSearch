@@ -472,6 +472,125 @@ class MixinTest {
         assertTrue(findings.stream().allMatch(f -> f.code() == FindingCode.MIXIN_AT_TARGET_NOT_FOUND), findings.toString());
     }
 
+    private static final String STRIPPED_TICK = MACHINE.replace("helper();\n        helper();\n", "")
+            .replace("energy = energy + 1;", "").replace("Object o = new StringBuilder();", "");
+
+    /** A mixin into Machine.tick() whose handler has the given annotations and injector attributes. */
+    private static String expressionMixin(String mixinAttributes, String definitions, String injectorAttributes) {
+        return """
+                package c;
+                import org.spongepowered.asm.mixin.*;
+                import org.spongepowered.asm.mixin.injection.*;
+                import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+                import com.llamalad7.mixinextras.expression.*;
+                import com.llamalad7.mixinextras.sugar.Local;
+                @Mixin(value = t.Machine.class%s)
+                public class MachineMixin {
+                    %s
+                    @Expression("?")
+                    @Inject(method = "tick", at = @At("MIXINEXTRAS:EXPRESSION")%s)
+                    void onExpression(CallbackInfo ci) { }
+                }
+                """.formatted(mixinAttributes, definitions, injectorAttributes);
+    }
+
+    private static String expressionMixin(String definitions) {
+        return expressionMixin("", definitions, "");
+    }
+
+    @Test
+    void definitionsWhoseReferenceIsGone() {
+        final List<Finding> findings = scenario(STRIPPED_TICK, expressionMixin("""
+                @Definition(id = "helper", method = "Lt/Machine;helper()V")
+                @Definition(id = "energy", field = "Lt/Machine;energy:I")
+                @Definition(id = "Builder", type = StringBuilder.class)
+                """)).findings();
+        assertEquals(3, findings.size(), findings.toString());
+        assertTrue(findings.stream().allMatch(f -> f.code() == FindingCode.MIXIN_DEFINITION_TARGET_NOT_FOUND
+                && f.severity() == Severity.ERROR), findings.toString());
+        single(findings, FindingCode.MIXIN_DEFINITION_TARGET_NOT_FOUND, "Lt/Machine;helper()V");
+        single(findings, FindingCode.MIXIN_DEFINITION_TARGET_NOT_FOUND, "java/lang/StringBuilder");
+        final Finding field = single(findings, FindingCode.MIXIN_DEFINITION_TARGET_NOT_FOUND, "Lt/Machine;energy:I");
+        assertEquals("@Definition \"energy\": field \"Lt/Machine;energy:I\" matches no instruction in t/Machine.tick()V",
+                field.message());
+        assertEquals("org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException",
+                field.expectedRuntimeError());
+    }
+
+    @Test
+    void singleDefinitionIsReadWithoutItsContainer() {
+        single(scenario(STRIPPED_TICK, expressionMixin(
+                "@Definition(id = \"helper\", method = \"Lt/Machine;helper()V\")")).findings(),
+                FindingCode.MIXIN_DEFINITION_TARGET_NOT_FOUND, "Lt/Machine;helper()V");
+    }
+
+    @Test
+    void definitionsMatchMethodAndConstructorReferences() {
+        final String references = STRIPPED_TICK.replace("public void tick() {", """
+                public void tick() {
+                    Runnable r = this::helper;
+                    java.util.function.Supplier<Object> s = StringBuilder::new;
+                """);
+        assertClean(scenario(references, expressionMixin("""
+                @Definition(id = "helper", method = "Lt/Machine;helper()V")
+                @Definition(id = "Builder", type = StringBuilder.class)
+                """)).run());
+    }
+
+    @Test
+    void definitionValuesWithTheSameIdAreAlternatives() {
+        assertClean(scenario(MACHINE.replace("energy = energy + 1;", ""), expressionMixin("""
+                @Definition(id = "a", field = "Lt/Machine;energy:I")
+                @Definition(id = "a", method = "Lt/Machine;helper()V")
+                @Definition(id = "b", method = {"Lt/Machine;gone()V", "Lt/Machine;helper()V"})
+                """)).run());
+    }
+
+    @Test
+    void undecidableDefinitionsAreNotReported() {
+        assertClean(scenario(STRIPPED_TICK, expressionMixin("""
+                @Definition(id = "a", field = "Lt/Machine;energy:I", local = @Local(type = int.class))
+                @Definition(id = "b", method = "Lt/Machine;helper()V", type = int.class)
+                """)).run());
+    }
+
+    @Test
+    void invalidDefinitionSelectorIsAnInfoFinding() {
+        final Finding finding = single(scenario(STRIPPED_TICK, expressionMixin("""
+                @Definition(id = "a", method = {"helper(Lbroken", "Lt/Machine;helper()V"})
+                """)).findings(), FindingCode.MIXIN_SELECTOR_INVALID);
+        assertEquals(Severity.INFO, finding.severity());
+    }
+
+    @Test
+    void definitionWithRequireZeroIsAWarning() {
+        final Finding finding = single(scenario(STRIPPED_TICK, expressionMixin("",
+                "@Definition(id = \"helper\", method = \"Lt/Machine;helper()V\")", ", require = 0")).findings(),
+                FindingCode.MIXIN_DEFINITION_TARGET_NOT_FOUND);
+        assertEquals(Severity.WARNING, finding.severity());
+    }
+
+    @Test
+    void definitionsOfDynamicHandlersAreNotReported() {
+        assertClean(scenario(STRIPPED_TICK, expressionMixin(
+                "@Dynamic @Definition(id = \"helper\", method = \"Lt/Machine;helper()V\")")).run());
+    }
+
+    @Test
+    void definitionsAreRemapped() {
+        final String definition = "@Definition(id = \"helper\", method = \"Lt/Machine;helper()V\")";
+        assertClean(refmapScenario(expressionMixin(definition)).run());
+        assertClean(refmapScenario(expressionMixin(", remap = false", definition, ", remap = true")).run());
+    }
+
+    @Test
+    void definitionRemapFalseKeepsTheRawSelector() {
+        final Finding finding = single(refmapScenario(expressionMixin(
+                "@Definition(id = \"helper\", method = \"Lt/Machine;helper()V\", remap = false)")).run().findings(),
+                FindingCode.MIXIN_DEFINITION_TARGET_NOT_FOUND, "Lt/Machine;helper()V");
+        assertTrue(finding.preexisting());
+    }
+
     @Test
     void dynamicMembersHaveNoTargetNotFoundFindings() {
         assertClean(new Scenario(dir)

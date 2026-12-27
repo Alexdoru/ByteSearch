@@ -52,7 +52,8 @@ public record MixinInfo(ClassInfo mixinClass, List<String> targets, boolean pseu
      * @param require the explicit {@code require} value, or null when not set
      */
     public record Injector(MethodInfo method, String annotation, List<String> methodSelectors, List<Desc> targetDescs,
-                           List<At> ats, Integer require, boolean remap, boolean dynamic) {
+                           List<At> ats, List<Definition> definitions, Integer require, boolean remap,
+                           boolean dynamic) {
     }
 
     /** An {@code @Desc} selector; owner null means the target class. */
@@ -61,5 +62,15 @@ public record MixinInfo(ClassInfo mixinClass, List<String> targets, boolean pseu
 
     /** @param opcode -1 when not set; ordinal -1 when not set */
     public record At(String value, String target, int opcode, int ordinal, boolean remap) {
+    }
+
+    /**
+     * A MixinExtras {@code @Definition}. Several may share an id; their values are then alternatives.
+     *
+     * @param types descriptors
+     * @param local whether it has {@code local} values, which aren't evaluated
+     */
+    public record Definition(String id, List<String> methods, List<String> fields, List<String> types, boolean local,
+                             boolean remap) {
     }
 }

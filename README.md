@@ -358,6 +358,7 @@ Mixins in the other artifacts that target the changed artifact.
 | `MIXIN_ACCESSOR_TARGET_NOT_FOUND` | ERROR | The field or method of an `@Accessor` or `@Invoker` is missing or has an incompatible type. |
 | `MIXIN_TARGET_METHOD_NOT_FOUND` | ERROR, WARNING with `require = 0` | The method selectors of an injector (`@Inject`, `@Redirect`, `@WrapOperation`, ...) match no method in the target class. |
 | `MIXIN_AT_TARGET_NOT_FOUND` | ERROR, WARNING with `require = 0` | An injector's `@At` (`INVOKE`, `INVOKE_ASSIGN`, `INVOKE_STRING`, `FIELD` or `NEW`) matches no instruction in the target method, taking `opcode` and `ordinal` into account. |
+| `MIXIN_DEFINITION_TARGET_NOT_FOUND` | ERROR, WARNING with `require = 0` | None of the methods, fields and types a MixinExtras `@Definition` id stands for is used in the target method. The `@Expression` itself isn't checked. |
 | `MIXIN_SELECTOR_INVALID` | INFO | A selector can't be parsed. Always reported, even when it isn't new. |
 
 Members annotated `@Dynamic` get none of the `..._NOT_FOUND` findings except `MIXIN_TARGET_CLASS_NOT_FOUND`.
