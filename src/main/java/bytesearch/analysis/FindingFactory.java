@@ -28,18 +28,23 @@ final class FindingFactory {
                 .sourceFile(consumer.getSourceFile());
     }
 
+    /** A builder with the consumer side, the lines and the target member of a reference filled in. */
+    static Finding.Builder at(Reference ref) {
+        return at(ref.fromClass(), ref.fromMethod())
+                .lines(ref.line() > 0 ? List.of(ref.line()) : List.of())
+                .targetMember(ref.targetDisplay())
+                .via(ref.via().name());
+    }
+
     static Finding reference(Reference ref, Outcome outcome, Severity severity, boolean preexisting,
                              String targetArtifact) {
-        return at(ref.fromClass(), ref.fromMethod())
+        return at(ref)
                 .severity(severity)
                 .code(outcome.code())
                 .preexisting(preexisting)
-                .lines(ref.line() > 0 ? List.of(ref.line()) : List.of())
                 .targetArtifact(targetArtifact)
-                .targetMember(ref.targetDisplay())
                 .expectedRuntimeError(outcome.runtimeError())
                 .message(outcome.message())
-                .via(ref.via().name())
                 .build();
     }
 

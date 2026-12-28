@@ -228,7 +228,7 @@ For **every reference in every consumer class** (all classpath classes outside t
 
 | OLD | NEW | Result |
 |---|---|---|
-| RESOLVED | RESOLVED, checks pass | ok |
+| RESOLVED | RESOLVED, checks pass | ok, or **WARNING** if a field reference now resolves to a different field (see below) |
 | RESOLVED | FAILED or link check fails | **ERROR**: newly broken |
 | RESOLVED | UNKNOWN | **WARNING**: member no longer found in the artifact; may exist in a platform class that wasn't provided (§A4.7) |
 | FAILED/UNKNOWN, or a link check fails | anything | pre-existing, not the PR's fault: counted, listed only with `--show-preexisting` (as INFO findings with `preexisting: true`, which never affect the exit code) |
@@ -236,6 +236,25 @@ For **every reference in every consumer class** (all classpath classes outside t
 Consumer classes are all classes of the classpath artifacts outside the target, including copies shadowed by an earlier duplicate; platform and JDK classes are not consumers.
 
 Resolving *every* reference (not just ones whose owner is a target class) is deliberate. It catches references that go through inheritance, e.g. a consumer calling `ConsumerSub.foo()` where `foo` is inherited from a target class. Memoization makes this cheap; only references whose resolution path touches a target class can differ, so an optimization that skips references not touching any class defined in old ∪ new is allowed **if** it's provably equivalent.
+
+**Field shadowing.** Field resolution stops at the first field with the right name and descriptor (§A3.5), so a change can make a reference resolve to a different field without breaking it. This isn't a crash, but the consumer then reads or writes another field than the one it was compiled against, while other code may still use the original.
+
+For a field reference (field instruction or field handle) that resolves and passes the link checks in both worlds, let `F_old` and `F_new` be the resolved fields. If their declaring classes have different names:
+- `F_old` is still on the lookup path in NEW, hidden by `F_new` → **WARNING**, code FIELD_SHADOW_GAINED. Example: `Mid extends Base`, the consumer uses `Mid.x`, which resolved to `Base.x`, and the change adds a field `x` of the same type to `Mid`.
+- otherwise, `F_new` was already on the lookup path in OLD, hidden by `F_old` → **WARNING**, code FIELD_SHADOW_LOST. Example: both `Mid` and `Base` declare `x`, and the change removes `Mid.x` or changes its type.
+- otherwise → ok. This covers a field moved to a superclass, superinterface or subclass: only one of the two fields exists in each world.
+
+The *lookup path* is every class and interface that field resolution would visit from the reference's owner if it didn't stop at the first match.
+
+- The cause doesn't matter: a field added, removed or retyped, or a superclass or superinterface added, removed or reordered.
+- Not reported when the NEW reference fails or violates a link check (e.g. STATIC_MISMATCH, ILLEGAL_ACCESS, FINAL_FIELD_WRITE): it only gets that finding.
+- Not reported when a class missing from the World prevents finding the hidden field on the path.
+- `targetMember` is the field as written in the reference, like the other findings of this section; the message names `F_old` and `F_new`. `targetArtifact` is the artifact declaring `F_new` for FIELD_SHADOW_GAINED and `F_old` for FIELD_SHADOW_LOST. `expectedRuntimeError` is empty.
+- Example message: `Field t/Mid.x I now resolves to t/Mid.x I, which hides t/Base.x I`, or for FIELD_SHADOW_LOST `Field t/Mid.x I now resolves to t/Base.x I, which was hidden by t/Mid.x I`.
+- **Limitations (v1):**
+  - A supertype replaced by an unrelated one that declares the same field isn't reported, since neither field hides the other.
+  - Compile-time constants are inlined by javac, so there's no reference to check.
+  - Reflective lookups (§A4.6), mixin members (§A4.5) and references from the target's own classes (§A4.4) aren't checked for shadowing.
 
 ### A4.3 Hierarchy checks (consumer classes extending/implementing target classes)
 For each consumer class `C` whose superclass chain or interfaces include a target class, compare OLD vs NEW and report newly introduced problems:
@@ -337,7 +356,7 @@ Reports print a one-line notice when no platform classes were provided.
 
 ### A4.8 Whole-classpath mode (`--all`)
 `check-linkage --all` resolves every reference in the classpath against the classpath itself (no old/new diff) and reports every `FAILED` reference and failing link check as an ERROR. `UNKNOWN` results are counted, and listed as INFO findings with `--show-unknown`. Hierarchy, outgoing and Mixin checks apply in their non-diff form (e.g. a mixin selector that matches nothing).
-In this mode, the outgoing check is part of the reference check (every reference is checked anyway), OVERRIDE_LOST and OVERRIDE_GAINED have no non-diff form, and a mixin whose target class can't be decided counts as unknown.
+In this mode, the outgoing check is part of the reference check (every reference is checked anyway), OVERRIDE_LOST, OVERRIDE_GAINED, FIELD_SHADOW_GAINED and FIELD_SHADOW_LOST have no non-diff form, and a mixin whose target class can't be decided counts as unknown.
 
 The reflection checks (§A4.6) report, as ERRORs:
 - REFLECTION_CLASS_MISSING for a class lookup none of whose classes exists, where each is **definitely missing**: in a package the classpath owns (§A3.5).
@@ -352,8 +371,10 @@ A **Finding**:
 severity      ERROR | WARNING | INFO
 code          e.g. MISSING_CLASS, MISSING_METHOD, MISSING_FIELD, STATIC_MISMATCH,
               MIXIN_OVERWRITE_TARGET_NOT_FOUND, MIXIN_SELECTOR_INVALID (§A4.5),
-              ITF_MISMATCH, ILLEGAL_ACCESS, FINAL_FIELD_WRITE, ABSTRACT_INSTANTIATION (`new` on an
-              abstract class or interface), CLASS_INTERFACE_MISMATCH (superclass is an interface, or
+              ITF_MISMATCH, ILLEGAL_ACCESS, FINAL_FIELD_WRITE,
+              FIELD_SHADOW_GAINED, FIELD_SHADOW_LOST (§A4.2),
+              ABSTRACT_INSTANTIATION (`new` on an abstract class or interface),
+              CLASS_INTERFACE_MISMATCH (superclass is an interface, or
               implemented interface is a class), FINAL_CLASS_EXTENDED,
               FINAL_METHOD_OVERRIDDEN, ABSTRACT_NOT_IMPLEMENTED, DEFAULT_METHOD_CONFLICT,
               OVERRIDE_LOST, OVERRIDE_GAINED,
@@ -572,6 +593,7 @@ Used by the config file (§A4.10): `owner` or `owner#member` or `owner#member(de
    - abstract method added to a class/interface implemented by a consumer; default method added that no consumer class declares (must **not** be reported)
    - default method added to an interface that conflicts with a default method of another interface of a consumer class, directly and through an abstract superclass; must **not** be reported when the class, a superclass or a subinterface overrides it, or when the other method is abstract
    - override gained: package-private → public with the consumer in another package, method added to a superclass, default method added to an interface; must **not** be reported when the consumer is in the same package (it already overrode the package-private method), when its method already overrode another one, or when the target method is final (FINAL_METHOD_OVERRIDDEN only)
+   - field shadow gained: field added to a class between the reference's owner and the declaring class (or to the owner itself), static field hidden by a field added to a superinterface; field shadow lost: hiding field removed, and its type changed; must **not** be reported when the field moved to a superclass or subclass, when the added field has another type, when a consumer class declares its own field with the same name, or when the new field fails a link check (that error only)
    - method moved to a superclass in the target (must **not** be reported)
    - inherited-member call through a consumer subclass
    - `invokedynamic` (§A3.3.1), each as its own test:

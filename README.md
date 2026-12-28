@@ -322,6 +322,8 @@ ConstantDynamic.
 | `ITF_MISMATCH` | ERROR | A member is referenced as a class member but its owner is an interface, or the other way around. |
 | `ILLEGAL_ACCESS` | ERROR | A class or member isn't accessible from the referring class (e.g. it became private or package-private). |
 | `FINAL_FIELD_WRITE` | ERROR | A final field is written from another class. |
+| `FIELD_SHADOW_GAINED` | WARNING | An accessed field is now hidden by another field with the same name and type, added to a class or interface that is searched first. The code still links, but uses the other field. Not reported with `--all`. |
+| `FIELD_SHADOW_LOST` | WARNING | An accessed field was removed or changed its type, and the reference now resolves to a field with the same name and type that it used to hide. The code still links, but uses the other field. Not reported with `--all`. |
 | `ABSTRACT_INSTANTIATION` | ERROR | A class instantiated with `new` is abstract or an interface. |
 | `CLASS_INTERFACE_MISMATCH` | ERROR | A superclass is an interface, or an implemented interface is a class. |
 | `LAMBDA_INTERFACE_MISMATCH` | ERROR | A functional interface implemented by a lambda or method reference no longer has the method the lambda implements, has a new abstract method, or is no longer an interface. |

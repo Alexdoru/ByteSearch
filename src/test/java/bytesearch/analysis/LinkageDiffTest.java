@@ -3,9 +3,12 @@ package bytesearch.analysis;
 import bytesearch.report.Finding;
 import bytesearch.report.FindingCode;
 import bytesearch.report.Severity;
+import bytesearch.support.Asm;
 import bytesearch.support.Scenario;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Opcodes;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -16,6 +19,7 @@ import static bytesearch.support.Findings.assertNone;
 import static bytesearch.support.Findings.assertOnlyCodes;
 import static bytesearch.support.Findings.single;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LinkageDiffTest {
@@ -233,6 +237,130 @@ class LinkageDiffTest {
                         + " static int compute() { return 3; } }")
                 .consumer("package c; public class User { int use() { return t.Api.limit; } }")
                 .findings());
+    }
+
+    private Scenario midChanged(String oldMid, String newMid) {
+        return new Scenario(dir)
+                .both("package t; public class Base { public int x; public static int s; }",
+                        "package t; public interface Limits { int s = 1; }")
+                .old("package t; public class Mid " + oldMid)
+                .newer("package t; public class Mid " + newMid);
+    }
+
+    @Test
+    void fieldAddedToTheOwnerIsShadowGained() {
+        final Finding finding = single(midChanged("extends Base { }", "extends Base { public int x; }")
+                .consumer("package c; public class User { int use(t.Mid mid) { return mid.x; } }")
+                .findings(), FindingCode.FIELD_SHADOW_GAINED);
+        assertEquals(Severity.WARNING, finding.severity());
+        assertEquals("c/User", finding.consumerClass());
+        assertEquals("use(Lt/Mid;)I", finding.consumerMethod());
+        assertEquals(List.of(1), finding.lines());
+        assertEquals("t/Mid.x I", finding.targetMember());
+        assertEquals("target-new", finding.targetArtifact());
+        assertNull(finding.expectedRuntimeError());
+        assertEquals("Field t/Mid.x I now resolves to t/Mid.x I, which hides t/Base.x I", finding.message());
+    }
+
+    @Test
+    void fieldAddedBetweenTheOwnerAndTheDeclaringClassIsShadowGained() {
+        final Finding finding = single(midChanged("extends Base { }", "extends Base { protected int x; }")
+                .consumer("package c; public class Sub extends t.Mid { void use() { x = 1; } }")
+                .findings(), FindingCode.FIELD_SHADOW_GAINED, "c/Sub.x I");
+        assertEquals("Field c/Sub.x I now resolves to t/Mid.x I, which hides t/Base.x I", finding.message());
+    }
+
+    @Test
+    void staticFieldHiddenByAFieldAddedToASuperinterfaceIsShadowGained() {
+        final List<Finding> findings = new Scenario(dir)
+                .both("package t; public class Base { public static int s; }",
+                        "package t; public class Mid extends Base implements Limits { }")
+                .old("package t; public interface Limits { }")
+                .newer("package t; public interface Limits { int s = 1; }")
+                .consumer("package c; public class User { int use() { return t.Mid.s; } }")
+                .findings();
+        final Finding finding = single(findings, FindingCode.FIELD_SHADOW_GAINED, "t/Mid.s I");
+        assertEquals("Field t/Mid.s I now resolves to t/Limits.s I, which hides t/Base.s I", finding.message());
+    }
+
+    @Test
+    void staticFieldHiddenByAnAddedSuperinterfaceIsShadowGained() {
+        single(midChanged("extends Base { }", "extends Base implements Limits { }")
+                .consumer("package c; public class User { int use() { return t.Mid.s; } }")
+                .findings(), FindingCode.FIELD_SHADOW_GAINED, "t/Mid.s I");
+    }
+
+    @Test
+    void fieldHandleIsCheckedForShadowing() {
+        final Finding finding = single(midChanged("extends Base { }", "extends Base { public int x; }")
+                .consumerClass("c/Gen", Asm.classWithRun("c/Gen", Opcodes.V17, mv -> {
+                    mv.visitLdcInsn(new Handle(Opcodes.H_GETFIELD, "t/Mid", "x", "I", false));
+                    mv.visitInsn(Opcodes.POP);
+                }))
+                .findings(), FindingCode.FIELD_SHADOW_GAINED, "t/Mid.x I");
+        assertEquals("LDC", finding.via());
+    }
+
+    @Test
+    void hidingFieldRemovedIsShadowLost() {
+        final Finding finding = single(midChanged("extends Base { public int x; }", "extends Base { }")
+                .consumer("package c; public class User { int use(t.Mid mid) { return mid.x; } }")
+                .findings(), FindingCode.FIELD_SHADOW_LOST);
+        assertEquals(Severity.WARNING, finding.severity());
+        assertEquals("t/Mid.x I", finding.targetMember());
+        assertEquals("target", finding.targetArtifact());
+        assertNull(finding.expectedRuntimeError());
+        assertEquals("Field t/Mid.x I now resolves to t/Base.x I, which was hidden by t/Mid.x I", finding.message());
+    }
+
+    @Test
+    void hidingFieldTypeChangedIsShadowLost() {
+        single(midChanged("extends Base { public int x; }", "extends Base { public long x; }")
+                .consumer("package c; public class User { int use(t.Mid mid) { return mid.x; } }")
+                .findings(), FindingCode.FIELD_SHADOW_LOST, "t/Mid.x I");
+    }
+
+    @Test
+    void fieldMovedToSubclassIsNotReported() {
+        assertClean(new Scenario(dir)
+                .old("package t; public class Base { public int x; }", "package t; public class Mid extends Base { }")
+                .newer("package t; public class Base { }", "package t; public class Mid extends Base { public int x; }")
+                .consumer("package c; public class User { int use(t.Mid mid) { return mid.x; } }")
+                .run());
+    }
+
+    @Test
+    void fieldMovedToSuperclassIsNotReported() {
+        assertClean(new Scenario(dir)
+                .old("package t; public class Base { }", "package t; public class Mid extends Base { public int x; }")
+                .newer("package t; public class Base { public int x; }", "package t; public class Mid extends Base { }")
+                .consumer("package c; public class User { int use(t.Mid mid) { return mid.x; } }")
+                .run());
+    }
+
+    @Test
+    void addedFieldWithAnotherTypeDoesNotShadow() {
+        assertClean(midChanged("extends Base { }", "extends Base { public long x; }")
+                .consumer("package c; public class User { int use(t.Mid mid) { return mid.x; } }")
+                .run());
+    }
+
+    @Test
+    void consumerFieldWithTheNameOfAnAddedFieldIsNotReported() {
+        assertClean(midChanged("{ }", "{ public int x; }")
+                .consumer("package c; public class Sub extends t.Mid { public int x; int use() { return x; } }")
+                .run());
+    }
+
+    @Test
+    void shadowingFieldThatFailsALinkCheckIsOnlyAnError() {
+        final List<Finding> findings = midChanged("extends Base { }",
+                "extends Base { private int x; public static final int s = 1; }")
+                .consumer("package c; public class User { int use(t.Mid mid) { t.Mid.s = 2; return mid.x; } }")
+                .findings();
+        single(findings, FindingCode.ILLEGAL_ACCESS, "t/Mid.x I");
+        single(findings, FindingCode.FINAL_FIELD_WRITE, "t/Mid.s I");
+        assertEquals(2, findings.size(), findings.toString());
     }
 
     @Test

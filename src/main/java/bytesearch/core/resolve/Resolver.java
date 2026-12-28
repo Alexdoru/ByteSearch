@@ -11,7 +11,9 @@ import bytesearch.core.world.Trace;
 import bytesearch.core.world.World;
 import org.objectweb.asm.Opcodes;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -127,6 +129,30 @@ public final class Resolver {
             return fieldLookup(superInfo, name, desc, trace, visited, depth + 1);
         }
         return null;
+    }
+
+    /**
+     * Whether a lookup of the field from {@code owner} would reach it if it didn't stop at the first match.
+     * Supertypes that aren't in the world are skipped.
+     */
+    public boolean isOnFieldLookupPath(String owner, FieldInfo field) {
+        final Deque<String> pending = new ArrayDeque<>(List.of(owner));
+        final Set<String> visited = new HashSet<>();
+        while (!pending.isEmpty()) {
+            final String name = pending.remove();
+            final ClassInfo info = visited.add(name) ? world.find(name) : null;
+            if (info == null) {
+                continue;
+            }
+            if (name.equals(field.owner())) {
+                return info.findField(field.name(), field.desc()) != null;
+            }
+            pending.addAll(info.getInterfaces());
+            if (info.getSuperName() != null) {
+                pending.add(info.getSuperName());
+            }
+        }
+        return false;
     }
 
     private Resolution resolveMethodUncached(String owner, String name, String desc, Trace trace) {
